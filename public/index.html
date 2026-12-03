@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09070A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Precision Vault">
+  <title>Title Precision Vault | Miami-Dade Property Research</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body class="has-bottom-dock min-h-screen bg-[#09070A] text-[#F5F2F6] antialiased p-2.5 sm:p-4 lg:p-6">
+  <div class="app-shell max-w-[1520px] mx-auto min-h-[calc(100vh-1.25rem)] sm:min-h-[calc(100vh-2rem)] lg:min-h-[calc(100vh-3rem)] p-3 sm:p-4 flex flex-col lg:flex-row gap-4">
+    <!-- Floating Left Obsidian Sidebar -->
+    <aside class="obsidian-sidebar lg:w-[240px] lg:shrink-0 flex flex-col justify-between p-4 gap-4">
+      <div class="space-y-5">
+        <!-- Geometric Brand Header -->
+        <div class="flex items-center gap-3 px-1 pt-1">
+          <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#1A151D] border border-[rgba(197,149,188,0.34)] shadow-[0_0_22px_rgba(197,149,188,0.2)] shrink-0">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" aria-hidden="true">
+              <path d="M4 8.5L12 4L20 8.5V15.5L12 20L4 15.5V8.5Z" stroke="#C595BC" stroke-width="1.7"/>
+              <path d="M8.5 11.2L12 9.2L15.5 11.2V14.8L12 16.8L8.5 14.8V11.2Z" fill="#C595BC" fill-opacity="0.28" stroke="#F5F2F6" stroke-width="1.3"/>
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-bold tracking-tight text-[#F5F2F6] leading-tight truncate">Title Precision Vault</p>
+            <p class="text-[11px] text-[#9A8F9E] mt-0.5 truncate">by Navya Tech Industry</p>
+          </div>
+        </div>
+
+        <!-- Primary Navigation -->
+        <nav aria-label="Primary" class="flex lg:flex-col gap-1.5 overflow-x-auto dark-scroll pb-1 lg:pb-0">
+          <button
+            type="button"
+            data-nav="dashboard"
+            aria-current="page"
+            class="nav-btn nav-pill nav-pill-active"
+          >
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="layout-dashboard" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+              <span>Dashboard Overview</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="search"
+            class="nav-btn nav-pill"
+          >
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="compass" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+              <span>New Property Search</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="vault"
+            class="nav-btn nav-pill"
+          >
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="folder-archive" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+              <span>Document Vault</span>
+            </span>
+            <span id="nav-vault-count" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[rgba(255,255,255,0.06)] text-[#F5F2F6] tabular-nums">0</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="history"
+            class="nav-btn nav-pill"
+          >
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="history" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+              <span>Search History</span>
+            </span>
+            <span id="nav-history-count" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[rgba(255,255,255,0.06)] text-[#F5F2F6] tabular-nums">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Bottom Pinned Status & Error Monitor -->
+      <div class="hidden lg:flex flex-col gap-2.5 pt-3 border-t border-[rgba(255,255,255,0.075)]">
+        <div class="rounded-2xl bg-[#120F15] border border-[rgba(255,255,255,0.075)] p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Queue Engine</span>
+            <span class="h-2 w-2 rounded-full bg-[#C595BC]" aria-hidden="true"></span>
+          </div>
+          <p id="sidebar-queue-text" class="text-xs font-medium text-[#F5F2F6]">Sequential FIFO · Idle</p>
+          <div class="pt-2 border-t border-[rgba(255,255,255,0.06)] flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[#9A8F9E]">Auto-WhatsApp</span>
+            <span id="sidebar-whatsapp-status" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9A8F9E]">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#6E6373]" aria-hidden="true"></span>
+              <span>OFF</span>
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          id="popout-errors-btn"
+          class="btn-rose-glass w-full inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-full text-xs cursor-pointer"
+        >
+          <span class="inline-flex items-center gap-2">
+            <i data-lucide="alert-octagon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true"></i>
+            <span>Error Monitor</span>
+          </span>
+          <span id="nav-error-count" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold pill-muted tabular-nums">0</span>
+        </button>
+
+        <button
+          type="button"
+          id="sidebar-sync-btn"
+          title="Scan Downloads/Title Precision Vault/ for existing property folders"
+          class="sync-btn btn-glass-outline w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+        >
+          <i data-lucide="refresh-cw" class="h-3.5 w-3.5 text-[#C595BC]" aria-hidden="true"></i>
+          <span>Sync Existing Downloads</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Bento Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col gap-5">
+      <!-- Top Header Bar -->
+      <header class="bento-panel px-4 sm:px-6 py-3.5 sm:py-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
+          <div class="min-w-0">
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight">
+              <span class="text-[#F5F2F6]">Title Precision</span>
+              <span class="text-[#A792A4] font-semibold">Vault</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-[#9A8F9E] mt-0.5 truncate sm:whitespace-normal">
+              Miami-Dade Property Appraiser, Official Records &amp; Automated Delivery
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              id="header-whatsapp-toggle-btn"
+              aria-pressed="false"
+              class="btn-glass-outline inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm cursor-pointer"
+            >
+              <span id="header-whatsapp-dot" class="h-2 w-2 rounded-full bg-[#6E6373] shrink-0" aria-hidden="true"></span>
+              <i data-lucide="message-circle" class="h-4 w-4 text-[#9A8F9E] shrink-0" aria-hidden="true"></i>
+              <span id="header-whatsapp-toggle-label">Auto-WhatsApp: OFF</span>
+            </button>
+
+            <button
+              type="button"
+              id="header-sync-btn"
+              title="Scan Downloads/Title Precision Vault/ for existing property folders"
+              class="sync-btn btn-glass-outline inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm cursor-pointer"
+            >
+              <i data-lucide="refresh-cw" class="h-4 w-4 text-[#C595BC]" aria-hidden="true"></i>
+              <span class="hide-on-mobile">Sync Existing Downloads</span>
+              <span class="show-on-mobile-inline">Sync</span>
+            </button>
+
+            <button
+              type="button"
+              id="header-popout-errors-btn"
+              class="hide-on-mobile btn-glass-outline inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm cursor-pointer"
+            >
+              <span id="header-error-dot" hidden class="h-2 w-2 rounded-full bg-[#FB7185] shadow-[0_0_10px_#FB7185] shrink-0" aria-hidden="true"></span>
+              <i data-lucide="bug" class="h-4 w-4 text-[#FB7185]" aria-hidden="true"></i>
+              <span>Pop Out Error Window</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 space-y-5">
+        <!-- 4 Bento KPI Cards -->
+        <section aria-label="Key metrics" class="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4">
+          <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+            <div class="min-w-0">
+              <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Total Properties Searched</p>
+              <p id="kpi-total" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#F5F2F6] tabular-nums">0</p>
+            </div>
+            <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(197,149,188,0.14)] border border-[rgba(197,149,188,0.3)] text-[#C595BC] inline-flex items-center justify-center shrink-0">
+              <i data-lucide="building-2" class="h-5 w-5" aria-hidden="true"></i>
+            </span>
+          </div>
+
+          <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+            <div class="min-w-0">
+              <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Verified All-Match</p>
+              <p id="kpi-verified" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#34D399] tabular-nums">0</p>
+            </div>
+            <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.3)] text-[#34D399] inline-flex items-center justify-center shrink-0">
+              <i data-lucide="shield-check" class="h-5 w-5" aria-hidden="true"></i>
+            </span>
+          </div>
+
+          <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+            <div class="min-w-0">
+              <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Total Documents Ready</p>
+              <p id="kpi-docs" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#F5F2F6] tabular-nums">0</p>
+            </div>
+            <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.14)] text-[#F5F2F6] inline-flex items-center justify-center shrink-0">
+              <i data-lucide="files" class="h-5 w-5" aria-hidden="true"></i>
+            </span>
+          </div>
+
+          <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+            <div class="min-w-0">
+              <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Running / Queued</p>
+              <p id="kpi-active" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#C595BC] tabular-nums">0</p>
+            </div>
+            <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(251,191,36,0.12)] border border-[rgba(251,191,36,0.28)] text-[#FBBF24] inline-flex items-center justify-center shrink-0">
+              <i data-lucide="clock" class="h-5 w-5" aria-hidden="true"></i>
+            </span>
+          </div>
+        </section>
+
+        <!-- VIEW 1: Dashboard / New Property Search -->
+        <div id="view-dashboard" class="space-y-5">
+          <!-- Hero Property Search Card -->
+          <section id="hero-search-section" aria-labelledby="hero-search-heading" class="bento-card bento-card-glow p-5 sm:p-6">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+              <div>
+                <h2 id="hero-search-heading" class="text-lg font-semibold text-[#F5F2F6]">New Property Lookup</h2>
+                <p class="text-sm text-[#9A8F9E] mt-0.5">Submit a Miami-Dade street address or queue a batch sequentially into the FIFO pipeline.</p>
+              </div>
+              <button
+                type="button"
+                id="batch-toggle-btn"
+                aria-expanded="false"
+                aria-controls="batch-search-form"
+                class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs cursor-pointer"
+              >
+                <i data-lucide="list-plus" class="h-3.5 w-3.5 text-[#C595BC]" aria-hidden="true"></i>
+                <span>Batch Mode</span>
+              </button>
+            </div>
+
+            <search>
+              <!-- Single Search Form -->
+              <form id="single-search-form" novalidate class="space-y-3">
+                <div>
+                  <label for="address-input" class="block text-xs font-semibold uppercase tracking-wider text-[#9A8F9E] mb-1">
+                    Property Address <span class="text-[#FB7185]" aria-hidden="true">*</span>
+                  </label>
+                  <p id="address-hint" class="text-xs text-[#9A8F9E] mb-2.5">
+                    Enter a Miami-Dade street address (for example, <span class="font-mono-code text-[#C595BC]">810 NW 96 ST</span>).
+                  </p>
+                  <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-start">
+                    <div class="flex-1">
+                      <input
+                        type="text"
+                        id="address-input"
+                        name="address"
+                        required
+                        minlength="4"
+                        maxlength="200"
+                        placeholder="Enter Miami-Dade property address, e.g., 900 NE 72 ST"
+                        autocomplete="street-address"
+                        autocorrect="off"
+                        autocapitalize="characters"
+                        spellcheck="false"
+                        enterkeyhint="go"
+                        aria-describedby="address-hint"
+                        aria-invalid="false"
+                        data-error="address-error"
+                        class="dark-input w-full min-h-12 px-5 py-2.5 rounded-full text-base"
+                      >
+                      <div id="address-error" class="field-error items-center gap-2 mt-2 text-xs text-[#FB7185] font-medium">
+                        <span role="img" aria-label="Error" class="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#FB7185] text-[#09070A] text-[10px] font-bold shrink-0">!</span>
+                        <span>Enter a valid Miami-Dade property address (at least 4 characters).</span>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      id="single-submit-btn"
+                      class="btn-mauve-glow w-full sm:w-auto min-h-[46px] sm:min-h-12 px-6 py-2.5 rounded-full text-sm inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                    >
+                      <i data-lucide="search" class="h-4 w-4" aria-hidden="true"></i>
+                      <span>Search Property</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <!-- Expandable Batch Mode Panel -->
+              <form id="batch-search-form" novalidate hidden class="mt-5 pt-5 border-t border-[rgba(255,255,255,0.075)] space-y-3">
+                <div>
+                  <label for="batch-input" class="block text-xs font-semibold uppercase tracking-wider text-[#9A8F9E] mb-1">
+                    Batch Addresses (1 per line) <span class="text-[#FB7185]" aria-hidden="true">*</span>
+                  </label>
+                  <p id="batch-hint" class="text-xs text-[#9A8F9E] mb-2">
+                    Enter up to 50 Miami-Dade addresses, one per line. They will run sequentially through the FIFO queue.
+                  </p>
+                  <textarea
+                    id="batch-input"
+                    name="addresses"
+                    rows="4"
+                    required
+                    minlength="4"
+                    placeholder="900 NE 72 ST&#10;111 NW 1 ST"
+                    autocorrect="off"
+                    spellcheck="false"
+                    aria-describedby="batch-hint"
+                    aria-invalid="false"
+                    data-error="batch-error"
+                    class="dark-input w-full px-4 py-3 rounded-[18px] text-sm font-mono-code"
+                  ></textarea>
+                  <div id="batch-error" class="field-error items-center gap-2 mt-2 text-xs text-[#FB7185] font-medium">
+                    <span role="img" aria-label="Error" class="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#FB7185] text-[#09070A] text-[10px] font-bold shrink-0">!</span>
+                    <span>Enter at least one address (minimum 4 characters per line).</span>
+                  </div>
+                </div>
+                <div class="flex items-center justify-end gap-3">
+                  <button
+                    type="submit"
+                    id="batch-submit-btn"
+                    class="btn-mauve-glow min-h-11 px-5 py-2 rounded-full text-sm inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <i data-lucide="layers" class="h-4 w-4" aria-hidden="true"></i>
+                    <span>Queue Batch Addresses</span>
+                  </button>
+                </div>
+              </form>
+            </search>
+          </section>
+
+          <!-- Live Progress Tracker Panel -->
+          <section
+            id="live-tracker-panel"
+            aria-labelledby="live-tracker-heading"
+            hidden
+            class="bento-panel p-5 sm:p-6 space-y-4 border-[rgba(197,149,188,0.34)]"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[rgba(197,149,188,0.16)] border border-[rgba(197,149,188,0.35)] text-[#C595BC]">
+                  <i data-lucide="activity" class="h-5 w-5" aria-hidden="true"></i>
+                </span>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 id="live-tracker-heading" class="text-base font-semibold text-[#F5F2F6]">Live Automation Progress</h2>
+                    <span id="live-status-pill" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve">RUNNING</span>
+                  </div>
+                  <p id="live-address-subtitle" class="text-sm text-[#9A8F9E] mt-0.5">—</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-4 text-sm">
+                <span id="live-queue-badge" class="hidden px-2.5 py-1 rounded-full pill-amber text-xs font-semibold"></span>
+                <div class="text-right">
+                  <span class="text-[11px] uppercase tracking-wider text-[#9A8F9E] block">Elapsed</span>
+                  <span id="live-elapsed" class="font-semibold text-[#F5F2F6] font-mono-code tabular-nums">00:00</span>
+                </div>
+              </div>
+            </div>
+
+            <progress id="live-progress-bar" max="5" value="1" aria-label="Active job step progress" class="w-full h-2 accent-[#C595BC] rounded-full overflow-hidden"></progress>
+
+            <ol id="live-stepper" aria-label="5-step automation progress" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <li data-step="1" class="step-card rounded-2xl border p-3.5 text-xs">
+                <p class="font-semibold text-[#F5F2F6]">1. PA Lookup &amp; Detailed Report</p>
+                <p class="step-state-label text-[#9A8F9E] mt-1">Pending</p>
+              </li>
+              <li data-step="2" class="step-card rounded-2xl border p-3.5 text-xs">
+                <p class="font-semibold text-[#F5F2F6]">2. Legal &amp; Sale Extraction</p>
+                <p class="step-state-label text-[#9A8F9E] mt-1">Pending</p>
+              </li>
+              <li data-step="3" class="step-card rounded-2xl border p-3.5 text-xs">
+                <p class="font-semibold text-[#F5F2F6]">3. Clerk Records &amp; CFNs</p>
+                <p class="step-state-label text-[#9A8F9E] mt-1">Pending</p>
+              </li>
+              <li data-step="4" class="step-card rounded-2xl border p-3.5 text-xs">
+                <p class="font-semibold text-[#F5F2F6]">4. Deed Download &amp; Cross-Check</p>
+                <p class="step-state-label text-[#9A8F9E] mt-1">Pending</p>
+              </li>
+              <li data-step="5" class="step-card rounded-2xl border p-3.5 text-xs">
+                <p class="font-semibold text-[#F5F2F6]">5. Merge PDF &amp; Bundle Folder</p>
+                <p class="step-state-label text-[#9A8F9E] mt-1">Pending</p>
+              </li>
+            </ol>
+
+            <div class="bento-subcard p-3.5">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E] mb-2">Live Status Feed</p>
+              <ul id="live-step-feed" class="space-y-1.5 text-xs text-[#F5F2F6] max-h-36 overflow-y-auto dark-scroll"></ul>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW 2: Search History Table -->
+        <section id="history-section" aria-labelledby="history-heading" class="bento-panel overflow-hidden">
+          <div class="p-5 border-b border-[rgba(255,255,255,0.075)] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+            <div>
+              <h2 id="history-heading" class="text-lg font-semibold text-[#F5F2F6]">Property Search History</h2>
+              <p class="text-xs text-[#9A8F9E] mt-0.5">Select any parcel row to inspect cross-checks, preview PDFs, or deliver via WhatsApp.</p>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div class="relative">
+                <label for="history-filter-input" class="visually-hidden">Filter searches by address, owner, or folio</label>
+                <i data-lucide="search" class="h-4 w-4 text-[#9A8F9E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  id="history-filter-input"
+                  placeholder="Filter address, owner, or folio..."
+                  class="dark-input w-full sm:w-64 pl-10 pr-4 py-2 rounded-full text-sm"
+                >
+              </div>
+
+              <div role="group" aria-label="Filter by status" class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-status-filter="ALL" aria-pressed="true" class="filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-mauve-tint cursor-pointer">All</button>
+                <button type="button" data-status-filter="COMPLETED" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Completed</button>
+                <button type="button" data-status-filter="COMPLETED_WITH_WARNINGS" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Warnings</button>
+                <button type="button" data-status-filter="REVIEW_NEEDED" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Review Needed</button>
+                <button type="button" data-status-filter="FAILED" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Failed</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="history-empty" hidden class="p-10 text-center">
+            <div class="mx-auto h-11 w-11 rounded-full bg-[rgba(197,149,188,0.14)] border border-[rgba(197,149,188,0.3)] text-[#C595BC] inline-flex items-center justify-center mb-3">
+              <i data-lucide="folder-search" class="h-5 w-5" aria-hidden="true"></i>
+            </div>
+            <p class="text-sm font-semibold text-[#F5F2F6]">No property searches found</p>
+            <p class="text-xs text-[#9A8F9E] mt-1 max-w-md mx-auto">
+              Enter an address above to run a new export, or click <strong>Sync Existing Downloads</strong> to import previous property folders from <code class="font-mono-code text-[#C595BC]">Downloads/Title Precision Vault/</code>.
+            </p>
+          </div>
+
+          <div id="history-table-wrap" class="overflow-x-auto dark-scroll">
+            <table class="obsidian-table responsive-card-table w-full text-left border-collapse text-sm">
+              <thead class="text-[11px] font-semibold uppercase tracking-wider">
+                <tr>
+                  <th scope="col" class="px-5 py-3.5">Address</th>
+                  <th scope="col" class="px-4 py-3.5">Folio</th>
+                  <th scope="col" class="px-4 py-3.5">Owner</th>
+                  <th scope="col" class="px-4 py-3.5">Status / Verification</th>
+                  <th scope="col" class="px-4 py-3.5">Docs</th>
+                  <th scope="col" class="px-4 py-3.5">Updated</th>
+                  <th scope="col" class="px-5 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Property & Documents Detail View -->
+        <section
+          id="detail-panel"
+          aria-labelledby="detail-address-heading"
+          hidden
+          class="bento-panel p-5 sm:p-6 space-y-6"
+        >
+          <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-5 border-b border-[rgba(255,255,255,0.075)]">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2 mb-2">
+                <span id="detail-status-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-green">COMPLETED</span>
+                <span id="detail-crosscheck-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-green">ALL MATCH</span>
+              </div>
+              <h2 id="detail-address-heading" class="text-xl font-bold text-[#F5F2F6]">—</h2>
+              <p id="detail-folder-path" class="text-xs text-[#9A8F9E] font-mono-code mt-1 break-all">—</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <a
+                id="detail-zip-btn"
+                href="#"
+                download
+                class="btn-mauve-tint inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs"
+              >
+                <i data-lucide="archive" class="h-3.5 w-3.5" aria-hidden="true"></i>
+                <span>Download Full ZIP</span>
+              </a>
+              <button
+                type="button"
+                id="detail-open-folder-btn"
+                class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+              >
+                <i data-lucide="folder-open" class="h-3.5 w-3.5 text-[#C595BC]" aria-hidden="true"></i>
+                <span>Open Folder</span>
+              </button>
+              <button
+                type="button"
+                id="detail-rerun-btn"
+                class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+              >
+                <i data-lucide="rotate-cw" class="h-3.5 w-3.5 text-[#9A8F9E]" aria-hidden="true"></i>
+                <span>Re-run Search</span>
+              </button>
+              <button
+                type="button"
+                id="detail-delete-btn"
+                class="btn-rose-glass inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+              >
+                <i data-lucide="trash-2" class="h-3.5 w-3.5" aria-hidden="true"></i>
+                <span>Delete</span>
+              </button>
+              <button
+                type="button"
+                id="detail-close-btn"
+                aria-label="Close property detail view"
+                class="btn-glass-outline inline-flex items-center justify-center p-2 rounded-full cursor-pointer"
+              >
+                <i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Error Banner -->
+          <div id="detail-error-card" role="alert" hidden class="rounded-2xl border border-[rgba(251,113,133,0.38)] bg-[rgba(251,113,133,0.1)] p-4 flex items-start gap-3">
+            <i data-lucide="alert-triangle" class="h-5 w-5 text-[#FB7185] shrink-0 mt-0.5" aria-hidden="true"></i>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="text-sm font-semibold text-[#F5F2F6]">Automation Stopped</p>
+                <span id="detail-cleanup-badge" hidden class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber">
+                  Partial files auto-deleted
+                </span>
+              </div>
+              <p id="detail-error-text" class="text-sm text-[#FECDD3] mt-0.5">—</p>
+            </div>
+          </div>
+
+          <!-- Warning Banner -->
+          <div id="detail-warning-card" role="status" hidden class="rounded-2xl border border-[rgba(251,191,36,0.34)] bg-[rgba(251,191,36,0.09)] p-4 flex items-start gap-3">
+            <i data-lucide="alert-circle" class="h-5 w-5 text-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true"></i>
+            <div>
+              <p class="text-sm font-semibold text-[#F5F2F6]">Completed With Document Warning</p>
+              <p id="detail-warning-text" class="text-sm text-[#FDE68A] mt-0.5">—</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Property Metadata Card -->
+            <div class="lg:col-span-4 bento-subcard p-4 sm:p-5 space-y-3.5">
+              <h3 class="text-sm font-semibold text-[#F5F2F6] flex items-center gap-2">
+                <i data-lucide="info" class="h-4 w-4 text-[#C595BC]" aria-hidden="true"></i>
+                <span>Property Metadata</span>
+              </h3>
+              <dl class="space-y-3 text-sm">
+                <div>
+                  <dt class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Folio</dt>
+                  <dd id="meta-folio" class="font-semibold text-[#F5F2F6] font-mono-code tabular-nums mt-0.5">—</dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Owner</dt>
+                  <dd id="meta-owner" class="text-[#F5F2F6] mt-0.5">—</dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Subdivision</dt>
+                  <dd id="meta-subdivision" class="text-[#F5F2F6] mt-0.5">—</dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Full Legal Description</dt>
+                  <dd id="meta-legal" class="text-[#9A8F9E] text-xs leading-relaxed mt-0.5">—</dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Latest Sale / OR Book-Page</dt>
+                  <dd id="meta-sale" class="text-[#F5F2F6] font-mono-code text-xs mt-0.5">—</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Cross-Check Verification Card -->
+            <div class="lg:col-span-8 bento-subcard p-4 sm:p-5 space-y-3.5">
+              <h3 class="text-sm font-semibold text-[#F5F2F6] flex items-center gap-2">
+                <i data-lucide="check-circle-2" class="h-4 w-4 text-[#34D399]" aria-hidden="true"></i>
+                <span>Cross-Check Verification</span>
+              </h3>
+
+              <div id="detail-crosscheck-empty" hidden class="rounded-xl bg-[#0D0A0F] border border-[rgba(255,255,255,0.075)] p-4 text-xs text-[#9A8F9E]">
+                This folder was synced from Downloads/Title Precision Vault. Click <strong>Re-run Search</strong> to run a live field-by-field Property Appraiser vs. Clerk cross-check.
+              </div>
+
+              <div id="detail-crosscheck-wrap" tabindex="0" role="region" aria-labelledby="detail-crosscheck-caption" class="table-wrapper dark-scroll border border-[rgba(255,255,255,0.075)] rounded-xl bg-[#120F15]">
+                <table class="crosscheck-table obsidian-table w-full text-left text-xs">
+                  <caption id="detail-crosscheck-caption" class="visually-hidden">Cross-check comparison between Property Appraiser and Clerk Official Records</caption>
+                  <thead class="text-[11px] font-semibold uppercase tracking-wider">
+                    <tr>
+                      <th scope="col" class="px-3.5 py-3">Field</th>
+                      <th scope="col" class="px-3.5 py-3">Property Appraiser</th>
+                      <th scope="col" class="px-3.5 py-3">Clerk Official Records</th>
+                      <th scope="col" class="px-3.5 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="detail-crosscheck-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Documents Grid -->
+          <div class="space-y-3.5">
+            <h3 class="text-sm font-semibold text-[#F5F2F6] flex items-center gap-2">
+              <i data-lucide="file-text" class="h-4 w-4 text-[#C595BC]" aria-hidden="true"></i>
+              <span>Generated Documents</span>
+            </h3>
+            <div id="detail-docs-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: Document Vault -->
+        <section id="vault-section" aria-labelledby="vault-heading" hidden class="bento-panel overflow-hidden">
+          <div class="p-5 border-b border-[rgba(255,255,255,0.075)] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+            <div>
+              <h2 id="vault-heading" class="text-lg font-semibold text-[#F5F2F6]">Document Vault</h2>
+              <p class="text-xs text-[#9A8F9E] mt-0.5">All Master Merged PDFs, Detailed Reports, Official Records, and Deed PDFs saved inside Title Precision Vault.</p>
+            </div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div class="relative">
+                <label for="vault-filter-input" class="visually-hidden">Search documents in vault</label>
+                <i data-lucide="search" class="h-4 w-4 text-[#9A8F9E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  id="vault-filter-input"
+                  placeholder="Search PDFs by address or filename..."
+                  class="dark-input w-full sm:w-72 pl-10 pr-4 py-2 rounded-full text-sm"
+                >
+              </div>
+              <div role="group" aria-label="Filter documents by type" class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-vault-filter="ALL" aria-pressed="true" class="vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-mauve-tint cursor-pointer">All</button>
+                <button type="button" data-vault-filter="master_merged" aria-pressed="false" class="vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Merged PDFs</button>
+                <button type="button" data-vault-filter="reports" aria-pressed="false" class="vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Reports</button>
+                <button type="button" data-vault-filter="deed_image" aria-pressed="false" class="vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Deeds</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="vault-empty" hidden class="p-10 text-center text-sm text-[#9A8F9E]">
+            No PDF documents match your filter yet.
+          </div>
+
+          <div id="vault-table-wrap" class="overflow-x-auto dark-scroll">
+            <table class="obsidian-table responsive-card-table w-full text-left border-collapse text-sm">
+              <thead class="text-[11px] font-semibold uppercase tracking-wider">
+                <tr>
+                  <th scope="col" class="px-5 py-3.5">Document</th>
+                  <th scope="col" class="px-4 py-3.5">Property Address</th>
+                  <th scope="col" class="px-4 py-3.5">Type</th>
+                  <th scope="col" class="px-4 py-3.5">Size</th>
+                  <th scope="col" class="px-5 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="vault-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Native In-App PDF Preview Modal -->
+  <dialog
+    id="pdf-modal"
+    closedby="any"
+    aria-labelledby="pdf-modal-title"
+    class="modal-shell w-[min(96vw,72rem)] md:w-[min(95vw,72rem)] h-[min(92dvh,56rem)] md:h-[min(90vh,56rem)] m-auto p-0 rounded-[20px] sm:rounded-[22px] shadow-2xl overflow-hidden"
+  >
+    <div class="px-5 py-3.5 border-b border-[rgba(255,255,255,0.08)] bg-[#17131B] flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h1 id="pdf-modal-title" class="text-sm sm:text-base font-semibold text-[#F5F2F6] truncate">PDF Preview</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <a
+          id="pdf-modal-newtab"
+          href="#"
+          target="_blank"
+          rel="noopener"
+          class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs"
+        >
+          <i data-lucide="external-link" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span>Open in New Tab</span>
+        </a>
+        <a
+          id="pdf-modal-download"
+          href="#"
+          download
+          class="btn-mauve-glow inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs"
+        >
+          <i data-lucide="download" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span>Download PDF</span>
+        </a>
+        <form method="dialog">
+          <button
+            type="submit"
+            autofocus
+            aria-label="Close PDF preview"
+            class="btn-glass-outline inline-flex items-center justify-center p-1.5 rounded-full cursor-pointer"
+          >
+            <i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i>
+          </button>
+        </form>
+      </div>
+    </div>
+    <iframe
+      id="pdf-modal-frame"
+      title="In-app PDF document preview"
+      class="w-full flex-1 border-0 bg-[#09070A]"
+    ></iframe>
+  </dialog>
+
+  <!-- Native Delete Confirmation Modal -->
+  <dialog
+    id="delete-modal"
+    closedby="any"
+    aria-labelledby="delete-modal-title"
+    class="w-[min(92vw,28rem)] m-auto p-6 rounded-[22px] shadow-2xl"
+  >
+    <h1 id="delete-modal-title" class="text-base font-bold text-[#F5F2F6]">Remove Search from History?</h1>
+    <p id="delete-modal-desc" class="mt-2 text-sm text-[#9A8F9E]">This removes the record from your search history.</p>
+    <form method="dialog" class="mt-4 space-y-4">
+      <label class="flex items-start gap-2.5 text-sm text-[#F5F2F6] cursor-pointer">
+        <input type="checkbox" id="delete-local-files-chk" class="mt-0.5 h-4 w-4 rounded border-[rgba(255,255,255,0.2)] bg-[#0D0A0F]">
+        <span>Also delete local folder in Downloads/Title Precision Vault and cached files on disk</span>
+      </label>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button
+          type="submit"
+          value="cancel"
+          autofocus
+          class="btn-glass-outline px-4 py-2 rounded-full text-xs cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          value="delete"
+          class="btn-rose-glass px-4 py-2 rounded-full text-xs cursor-pointer"
+        >
+          Delete Record
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Mobile Floating Bottom Navigation Dock (<= 768px) -->
+  <nav id="mobile-bottom-dock" aria-label="Mobile navigation" class="mobile-bottom-dock">
+    <button type="button" data-mobile-nav="dashboard" aria-current="page" class="mobile-dock-btn mobile-dock-item mobile-dock-active">
+      <i data-lucide="layout-dashboard" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+      <span>Home</span>
+    </button>
+    <button type="button" data-mobile-nav="search" aria-current="false" class="mobile-dock-btn mobile-dock-item">
+      <i data-lucide="compass" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+      <span>Search</span>
+    </button>
+    <button type="button" data-mobile-nav="vault" aria-current="false" class="mobile-dock-btn mobile-dock-item">
+      <i data-lucide="folder-archive" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+      <span>Vault</span>
+    </button>
+    <button type="button" data-mobile-nav="history" aria-current="false" class="mobile-dock-btn mobile-dock-item">
+      <i data-lucide="history" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+      <span>History</span>
+    </button>
+    <a href="/errors.html" id="mobile-dock-errors-link" class="mobile-dock-item relative">
+      <i data-lucide="alert-octagon" class="h-4 w-4 shrink-0 text-[#FB7185]" aria-hidden="true"></i>
+      <span>Errors</span>
+      <span id="mobile-dock-error-count" hidden class="mobile-dock-badge tabular-nums">0</span>
+    </a>
+  </nav>
+
+  <!-- Accessible Toast Notifications Region & Live Announcer -->
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
+  <div id="sr-announcer" aria-live="polite" class="visually-hidden"></div>
+</body>
+</html>

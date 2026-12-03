@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Title Precision Vault",
+  "short_name": "Precision Vault",
+  "description": "Miami-Dade Property Appraiser, Official Records & Automated Delivery",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#09070A",
+  "theme_color": "#09070A",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
