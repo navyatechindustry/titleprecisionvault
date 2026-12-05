@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#09070A">
+  <script>
+    (function () {
+      var theme = null;
+      try {
+        theme = localStorage.getItem('vault_theme');
+      } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        theme =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (cs) cs.setAttribute('content', theme);
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute('content', theme === 'light' ? '#F7F8FC' : '#09070A');
+    })();
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Precision Vault">
+  <title>Admin Key Manager | Title Precision Vault</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js" defer></script>
+  <script src="/admin.js" defer></script>
+</head>
+<body class="min-h-screen antialiased p-2.5 sm:p-4 lg:p-6">
+  <div class="app-shell max-w-[1440px] mx-auto min-h-[calc(100vh-1.25rem)] sm:min-h-[calc(100vh-2rem)] lg:min-h-[calc(100vh-3rem)] flex flex-col gap-5">
+    <!-- Header Bar -->
+    <header class="bento-panel px-4 sm:px-6 py-4">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <span class="theme-brand-mark inline-flex h-11 w-11 items-center justify-center rounded-xl shrink-0">
+            <i data-lucide="key-round" class="h-5 w-5" aria-hidden="true"></i>
+          </span>
+          <div class="min-w-0">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight theme-text-primary">
+              Admin Key Manager <span class="theme-text-muted font-normal">/</span> <span class="theme-text-accent">Access Control</span>
+            </h1>
+            <p class="text-xs theme-text-secondary mt-0.5">
+              Signed in as <span data-user-email class="font-semibold theme-text-primary">Admin</span> · Generate multi-device access keys (30, 60, 90, or custom days) &amp; revoke instantly
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            id="admin-theme-toggle-btn"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to light theme"
+            title="Toggle Dark / Light Mode"
+            class="theme-toggle-btn"
+          >
+            <span class="theme-seg-option theme-seg-light" aria-hidden="true">
+              <i data-lucide="sun" class="h-3.5 w-3.5"></i>
+            </span>
+            <span class="theme-seg-option theme-seg-dark" aria-hidden="true">
+              <i data-lucide="moon" class="h-3.5 w-3.5"></i>
+            </span>
+          </button>
+
+          <a
+            href="/"
+            class="btn-accent-tint inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs"
+          >
+            <i data-lucide="arrow-left" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span>Overview</span>
+          </a>
+
+          <a
+            href="/errors.html"
+            class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs"
+          >
+            <i data-lucide="alert-octagon" class="h-3.5 w-3.5 theme-text-red" aria-hidden="true"></i>
+            <span>Error Monitor</span>
+          </a>
+
+          <button
+            type="button"
+            id="admin-lock-btn"
+            hidden
+            class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+          >
+            <i data-lucide="lock" class="h-3.5 w-3.5 theme-text-accent" aria-hidden="true"></i>
+            <span>Lock Panel</span>
+          </button>
+
+          <button
+            type="button"
+            id="admin-logout-btn"
+            data-logout-btn
+            class="btn-glass-outline inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs cursor-pointer"
+          >
+            <i data-lucide="log-out" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span>Log Out</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 space-y-5">
+      <!-- 4 Key KPI Cards -->
+      <section aria-label="License metrics" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary">Total Keys Issued</p>
+            <p id="keys-kpi-total" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-primary tabular-nums">0</p>
+          </div>
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
+            <i data-lucide="key" class="h-5 w-5" aria-hidden="true"></i>
+          </span>
+        </div>
+
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary">Active Clients</p>
+            <p id="keys-kpi-active" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-green tabular-nums">0</p>
+          </div>
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
+            <i data-lucide="user-check" class="h-5 w-5" aria-hidden="true"></i>
+          </span>
+        </div>
+
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary">Unused Inventory</p>
+            <p id="keys-kpi-unused" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-accent tabular-nums">0</p>
+          </div>
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
+            <i data-lucide="sparkles" class="h-5 w-5" aria-hidden="true"></i>
+          </span>
+        </div>
+
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary">Expired / Revoked</p>
+            <p id="keys-kpi-inactive" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-red tabular-nums">0</p>
+          </div>
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
+            <i data-lucide="shield-off" class="h-5 w-5" aria-hidden="true"></i>
+          </span>
+        </div>
+      </section>
+
+      <!-- Generate New Access Key Card -->
+      <section aria-labelledby="generate-key-heading" class="bento-card p-5 sm:p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 id="generate-key-heading" class="text-lg font-semibold theme-text-primary">Generate Client Access Key</h2>
+            <p class="text-xs sm:text-sm theme-text-secondary mt-0.5">Keys stay <code class="font-mono-code">UNUSED</code> until the first login, then run for the selected validity across authorized client devices.</p>
+          </div>
+
+          <div role="group" aria-label="Quick duration presets" class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-duration-preset="7" class="duration-preset-pill px-3 py-1 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">7 Days</button>
+            <button type="button" data-duration-preset="30" class="duration-preset-pill px-3 py-1 rounded-full text-xs font-semibold btn-accent-tint btn-mauve-tint cursor-pointer">30 Days</button>
+            <button type="button" data-duration-preset="60" class="duration-preset-pill px-3 py-1 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">60 Days</button>
+            <button type="button" data-duration-preset="90" class="duration-preset-pill px-3 py-1 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">90 Days</button>
+            <button type="button" data-duration-preset="365" class="duration-preset-pill px-3 py-1 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">365 Days</button>
+          </div>
+        </div>
+
+        <form id="generate-key-form" novalidate class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-5">
+            <label for="gen-client-note-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+              Client / Company Note
+            </label>
+            <input
+              type="text"
+              id="gen-client-note-input"
+              maxlength="160"
+              placeholder="e.g., Apex Title LLC — Team Access"
+              class="saas-input dark-input w-full min-h-11 px-4 py-2 rounded-full text-sm"
+            >
+          </div>
+
+          <div class="sm:col-span-4">
+            <label for="gen-recipient-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+              Recipient WhatsApp (optional)
+            </label>
+            <input
+              type="tel"
+              id="gen-recipient-input"
+              inputmode="tel"
+              maxlength="24"
+              placeholder="Default: Admin WhatsApp"
+              class="saas-input dark-input w-full min-h-11 px-4 py-2 rounded-full text-sm font-mono-code"
+            >
+          </div>
+
+          <div class="sm:col-span-3">
+            <label for="gen-duration-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+              Validity (Days)
+            </label>
+            <input
+              type="number"
+              id="gen-duration-input"
+              min="1"
+              max="3650"
+              value="30"
+              class="saas-input dark-input w-full min-h-11 px-4 py-2 rounded-full text-sm font-mono-code tabular-nums"
+            >
+          </div>
+
+          <div class="sm:col-span-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <label for="gen-send-whatsapp-chk" class="inline-flex items-center gap-2.5 text-xs sm:text-sm font-medium theme-text-primary cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="gen-send-whatsapp-chk"
+                checked
+                class="h-4 w-4 rounded border theme-border-strong accent-emerald-500 cursor-pointer"
+              >
+              <i data-lucide="message-circle" class="h-4 w-4 theme-text-green shrink-0" aria-hidden="true"></i>
+              <span>Auto-send on WhatsApp</span>
+            </label>
+
+            <button
+              type="submit"
+              id="gen-key-btn"
+              class="btn-primary-glow btn-mauve-glow w-full sm:w-auto min-h-11 px-6 py-2.5 rounded-full text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>
+              <span>Generate Access Key</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Newly Generated Key Spotlight -->
+        <div id="generated-key-banner" hidden class="featured-merged-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>New Key Ready to Send</span>
+              </span>
+              <span id="generated-key-wa-status" hidden class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green"></span>
+            </div>
+            <p id="generated-key-value" class="text-lg sm:text-xl font-bold font-mono-code theme-text-primary tracking-wider break-all">—</p>
+            <p id="generated-key-meta" class="text-xs theme-text-secondary">—</p>
+          </div>
+          <button
+            type="button"
+            id="copy-generated-key-btn"
+            class="btn-accent-tint btn-mauve-tint min-h-11 px-4 py-2 rounded-full text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <i data-lucide="copy" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span>Copy Key</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Issued Keys Table -->
+      <section aria-labelledby="keys-table-heading" class="bento-panel overflow-hidden">
+        <div class="p-5 border-b theme-border-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div>
+            <h2 id="keys-table-heading" class="text-lg font-semibold theme-text-primary">Issued Access Keys</h2>
+            <p class="text-xs theme-text-secondary mt-0.5">Revoking a key locks out every active device session using that key immediately.</p>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div class="relative">
+              <label for="keys-filter-input" class="visually-hidden">Search access keys</label>
+              <i data-lucide="search" class="h-4 w-4 theme-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+              <input
+                type="search"
+                id="keys-filter-input"
+                placeholder="Search key, client note, or status..."
+                class="saas-input dark-input w-full sm:w-64 pl-10 pr-4 py-2 rounded-full text-sm"
+              >
+            </div>
+
+            <div role="group" aria-label="Filter keys by status" class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-key-filter="ALL" aria-pressed="true" class="key-filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-accent-tint cursor-pointer">All</button>
+              <button type="button" data-key-filter="UNUSED" aria-pressed="false" class="key-filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Unused</button>
+              <button type="button" data-key-filter="ACTIVE" aria-pressed="false" class="key-filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Active</button>
+              <button type="button" data-key-filter="EXPIRED" aria-pressed="false" class="key-filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Expired</button>
+              <button type="button" data-key-filter="REVOKED" aria-pressed="false" class="key-filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer">Revoked</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="keys-empty" hidden class="p-10 text-center text-sm theme-text-secondary">
+          No access keys match your filter yet. Click <strong>Generate Access Key</strong> above to create one.
+        </div>
+
+        <div id="keys-table-wrap" class="overflow-x-auto theme-scroll">
+          <table class="saas-table obsidian-table responsive-card-table w-full text-left border-collapse text-sm">
+            <thead class="text-[11px] font-semibold uppercase tracking-wider">
+              <tr>
+                <th scope="col" class="px-5 py-3.5">Key Code</th>
+                <th scope="col" class="px-4 py-3.5">Client Note</th>
+                <th scope="col" class="px-4 py-3.5">Duration</th>
+                <th scope="col" class="px-4 py-3.5">Status</th>
+                <th scope="col" class="px-4 py-3.5">Expires At</th>
+                <th scope="col" class="px-5 py-3.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="keys-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog
+    id="admin-unlock-modal"
+    closedby="none"
+    aria-modal="true"
+    aria-labelledby="admin-unlock-title"
+    class="modal-shell w-[min(92vw,28rem)] m-auto p-6 rounded-2xl space-y-4"
+  >
+    <div class="flex items-start gap-3">
+      <span class="theme-brand-mark inline-flex h-10 w-10 items-center justify-center rounded-xl shrink-0">
+        <i data-lucide="shield-check" class="h-5 w-5" aria-hidden="true"></i>
+      </span>
+      <div class="min-w-0">
+        <h1 id="admin-unlock-title" class="text-base font-bold theme-text-primary">Admin Verification Required</h1>
+        <p class="mt-1 text-xs theme-text-secondary leading-relaxed">
+          Enter your Admin Dashboard Key to unlock licensing management for 30 minutes.
+        </p>
+      </div>
+    </div>
+
+    <form id="admin-unlock-form" novalidate class="space-y-4">
+      <div>
+        <label for="admin-unlock-key-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+          Admin Dashboard Key
+        </label>
+        <input
+          type="password"
+          id="admin-unlock-key-input"
+          autocomplete="off"
+          placeholder="Enter Admin Dashboard Key"
+          class="saas-input dark-input w-full min-h-11 px-4 py-2 rounded-full text-sm font-mono-code"
+        >
+      </div>
+
+      <div id="admin-unlock-error" role="alert" hidden class="theme-alert-error rounded-xl p-3 text-xs font-medium theme-alert-error-text"></div>
+
+      <div class="flex items-center justify-between gap-2.5 pt-1">
+        <a
+          href="/"
+          class="btn-glass-outline inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs"
+        >
+          <i data-lucide="arrow-left" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span>Overview</span>
+        </a>
+        <button
+          type="submit"
+          id="admin-unlock-submit-btn"
+          class="btn-primary-glow btn-mauve-glow inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold cursor-pointer"
+        >
+          <i data-lucide="unlock" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span>Verify &amp; Unlock</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
+  <div id="sr-announcer" aria-live="polite" class="visually-hidden"></div>
+</body>
+</html>

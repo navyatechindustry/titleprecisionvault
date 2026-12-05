@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const db = require('./db');
 const { sanitizeAddressFilename, TMP_OUTPUTS_DIR } = require('../scrapers/miamidade');
 const { buildCrossCheckVerification } = require('../scrapers/miamidadeClerk');
 const { getPdfPageCountSafe } = require('./pdfMerger');
@@ -19,36 +20,53 @@ const STAGING_ROOT = path.join(TMP_OUTPUTS_DIR, '_staging');
 
 let writeChain = Promise.resolve();
 let state = { version: 1, jobs: [] };
+const lastProgressFlushByJob = new Map();
 
 /**
- * Ensure data/ and tmp_outputs/ exist and load persisted history from disk.
+ * Ensure data/ and tmp_outputs/ exist and load persisted history from Turso/libSQL (seeding from history.json once if empty).
  */
-function initStore() {
+async function initStore() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(TMP_OUTPUTS_DIR, { recursive: true });
 
-  if (!fs.existsSync(HISTORY_FILE)) {
-    state = { version: 1, jobs: [] };
-    writeAtomicSync(state);
-    return recoverInterruptedJobs();
+  let localJobs = [];
+  if (fs.existsSync(HISTORY_FILE)) {
+    try {
+      const raw = fs.readFileSync(HISTORY_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.jobs)) {
+        localJobs = parsed.jobs;
+      }
+    } catch (err) {
+      const backupPath = `${HISTORY_FILE}.corrupt.${Date.now()}`;
+      try {
+        fs.copyFileSync(HISTORY_FILE, backupPath);
+      } catch {
+        // Ignore backup write failures.
+      }
+      console.error('[historyStore] Failed to parse history.json:', err.message);
+    }
   }
 
+  let dbJobs = [];
   try {
-    const raw = fs.readFileSync(HISTORY_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.jobs)) {
-      state = { version: 1, jobs: parsed.jobs };
-    } else {
-      state = { version: 1, jobs: [] };
-    }
+    dbJobs = await db.listJobPayloads();
   } catch (err) {
-    const backupPath = `${HISTORY_FILE}.corrupt.${Date.now()}`;
+    console.error('[historyStore] Failed to load jobs from database; falling back to local snapshot:', err.message);
+    dbJobs = [];
+  }
+
+  if (dbJobs.length > 0) {
+    state = { version: 1, jobs: dbJobs };
+    writeAtomicSync(state);
+  } else if (localJobs.length > 0) {
+    state = { version: 1, jobs: localJobs };
     try {
-      fs.copyFileSync(HISTORY_FILE, backupPath);
-    } catch {
-      // Ignore backup write failures.
+      await db.upsertJobsBatch(state.jobs);
+    } catch (err) {
+      console.error('[historyStore] Failed initial local-to-cloud job import:', err.message);
     }
-    console.error('[historyStore] Failed to parse history.json; starting clean:', err.message);
+  } else {
     state = { version: 1, jobs: [] };
     writeAtomicSync(state);
   }
@@ -67,18 +85,38 @@ function writeAtomicSync(nextState) {
 }
 
 /**
- * Queue serialized atomic persistence so concurrent updates cannot corrupt history.json.
+ * Queue serialized atomic local persistence + database sync so concurrent updates cannot race.
  */
-function persistAsync() {
+function persistAsync(dbSyncFn = null) {
   const snapshot = JSON.parse(JSON.stringify(state));
   writeChain = writeChain
-    .then(() => {
+    .then(async () => {
       writeAtomicSync(snapshot);
+      if (typeof dbSyncFn === 'function') {
+        try {
+          await dbSyncFn();
+        } catch (dbErr) {
+          console.error('[historyStore] Database sync error (jobs):', dbErr.message || dbErr);
+        }
+      }
     })
     .catch((err) => {
-      console.error('[historyStore] Atomic write failed:', err);
+      console.error('[historyStore] Local persistence failed:', err);
     });
   return writeChain;
+}
+
+/**
+ * Reload persisted jobs directly from Turso/libSQL when callers need guaranteed fresh cloud state.
+ */
+async function syncJobsFromDb() {
+  await writeChain.catch(() => {});
+  const dbJobs = await db.listJobPayloads();
+  if (Array.isArray(dbJobs)) {
+    state = { version: 1, jobs: dbJobs };
+    writeAtomicSync(state);
+  }
+  return clone(state.jobs);
 }
 
 /**
@@ -138,7 +176,7 @@ function normalizeWhatsappState(raw) {
 /**
  * Recover orphaned RUNNING jobs after restart and return any QUEUED job IDs to resume.
  */
-function recoverInterruptedJobs() {
+async function recoverInterruptedJobs() {
   let dirty = false;
   const queuedIds = [];
 
@@ -167,7 +205,8 @@ function recoverInterruptedJobs() {
   }
 
   if (dirty) {
-    writeAtomicSync(state);
+    const recoveredSnapshot = clone(state.jobs);
+    await persistAsync(() => db.upsertJobsBatch(recoveredSnapshot));
   }
 
   return queuedIds;
@@ -301,7 +340,8 @@ async function createQueuedJob(address) {
   };
 
   state.jobs.unshift(job);
-  await persistAsync();
+  const jobCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(jobCopy));
   return clone(job);
 }
 
@@ -329,7 +369,8 @@ async function resetJobForRerun(id) {
     }
   ];
 
-  await persistAsync();
+  const jobCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(jobCopy));
   return clone(job);
 }
 
@@ -353,28 +394,61 @@ async function markJobRunning(id) {
     timestamp: now
   });
 
-  await persistAsync();
+  const jobCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(jobCopy));
   return clone(job);
 }
 
 /**
- * Record a live step progress entry for a RUNNING job.
+ * Synchronously update live job progress in memory so SSE emits Step 1->5 instantaneously.
  */
-async function appendJobProgress(id, step, message) {
+function recordJobProgressSync(id, step, message) {
   const job = findJobRef(id);
   if (!job) return null;
 
   const now = new Date().toISOString();
-  const numericStep = Number(step) || job.currentStep || 1;
-  job.currentStep = Math.max(job.currentStep || 0, numericStep);
+  const prevStep = Number(job.currentStep) || 0;
+  const numericStep = Number(step) || prevStep || 1;
+  job.currentStep = Math.max(prevStep, numericStep);
   job.stepLog.push({
     step: numericStep,
     message: String(message || ''),
     timestamp: now
   });
 
-  await persistAsync();
-  return clone(job);
+  return {
+    job: clone(job),
+    stepChanged: job.currentStep !== prevStep
+  };
+}
+
+/**
+ * Persist rapid intra-step log updates cleanly without blocking synchronous SSE broadcasts.
+ */
+function scheduleProgressFlush(id, forceImmediate = false) {
+  const nowMs = Date.now();
+  const prevFlushMs = lastProgressFlushByJob.get(id) || 0;
+  if (!forceImmediate && nowMs - prevFlushMs < 1500) {
+    return Promise.resolve();
+  }
+
+  lastProgressFlushByJob.set(id, nowMs);
+  const job = findJobRef(id);
+  if (!job) return Promise.resolve();
+  const jobCopy = clone(job);
+  return persistAsync(() => db.upsertJobRecord(jobCopy));
+}
+
+/**
+ * Record a live step progress entry for a RUNNING job and await persistence.
+ */
+async function appendJobProgress(id, step, message) {
+  const updated = recordJobProgressSync(id, step, message);
+  if (!updated) return null;
+
+  lastProgressFlushByJob.set(id, Date.now());
+  await persistAsync(() => db.upsertJobRecord(clone(findJobRef(id))));
+  return updated.job;
 }
 
 /**
@@ -424,7 +498,8 @@ async function completeJob(id, result) {
   }
   job.files = scanAddressFolderFiles(folderPath, job.sanitizedAddress, pageCountsByName);
 
-  await persistAsync();
+  const jobCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(jobCopy));
   return clone(job);
 }
 
@@ -463,7 +538,8 @@ async function setJobMergedPdf(id, mergedInfo) {
     ];
   }
 
-  await persistAsync();
+  const jobCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(jobCopy));
   return clone(job);
 }
 
@@ -484,7 +560,8 @@ async function recordJobWhatsappSuccess(id, { messageId = null, recipient = null
     sendCount: current.sendCount + 1
   };
 
-  await persistAsync();
+  const waSuccessCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(waSuccessCopy));
   return clone(job);
 }
 
@@ -505,7 +582,8 @@ async function recordJobWhatsappFailure(id, errorMessage, recipient = null) {
     sendCount: current.sendCount
   };
 
-  await persistAsync();
+  const waFailCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(waFailCopy));
   return clone(job);
 }
 
@@ -529,7 +607,8 @@ async function failJob(id, errorMessage, failedStep = '') {
     timestamp: now
   });
 
-  await persistAsync();
+  const failCopy = clone(job);
+  await persistAsync(() => db.upsertJobRecord(failCopy));
   return clone(job);
 }
 
@@ -541,11 +620,19 @@ async function deleteJob(id, { deleteFiles = false } = {}) {
   if (index === -1) return null;
 
   const [removed] = state.jobs.splice(index, 1);
-  await persistAsync();
+  await persistAsync(() => db.deleteJobRecord(removed.id));
 
   if (deleteFiles) {
-    // Only delete if folderPath is a direct property child inside Title Precision Vault or legacy Downloads (never VAULT_ROOT itself).
-    if (removed.folderPath && isAllowedPropertyFolder(removed.folderPath)) {
+    // Only delete shared property folder if no other saved job references it (and never VAULT_ROOT itself).
+    const otherJobUsesFolder =
+      removed.folderPath &&
+      state.jobs.some(
+        (other) =>
+          other.folderPath &&
+          path.resolve(other.folderPath) === path.resolve(removed.folderPath)
+      );
+
+    if (!otherJobUsesFolder && removed.folderPath && isAllowedPropertyFolder(removed.folderPath)) {
       fs.rmSync(path.resolve(removed.folderPath), { recursive: true, force: true });
     }
 
@@ -567,6 +654,7 @@ async function syncExistingDownloads() {
 
   const dirs = fs.readdirSync(vaultRoot, { withFileTypes: true }).filter((d) => d.isDirectory());
   const syncedJobs = [];
+  const touchedJobs = [];
   let changed = false;
 
   for (const dir of dirs) {
@@ -613,6 +701,7 @@ async function syncExistingDownloads() {
       existing.files = files;
       existing.whatsapp = normalizeWhatsappState(existing.whatsapp);
       mirrorFolderToTmp(folderPath, existing.id);
+      touchedJobs.push(clone(existing));
       changed = true;
       continue;
     }
@@ -629,6 +718,7 @@ async function syncExistingDownloads() {
 
     const job = {
       id,
+      userId: null,
       address: dirName,
       sanitizedAddress: dirName,
       status: 'COMPLETED',
@@ -668,13 +758,16 @@ async function syncExistingDownloads() {
     };
 
     state.jobs.push(job);
-    syncedJobs.push(clone(job));
+    const jobCopy = clone(job);
+    syncedJobs.push(jobCopy);
+    touchedJobs.push(jobCopy);
     changed = true;
   }
 
   if (changed) {
     state.jobs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    await persistAsync();
+    const upsertBatch = clone(touchedJobs);
+    await persistAsync(() => db.upsertJobsBatch(upsertBatch));
   }
 
   return { syncedCount: syncedJobs.length, syncedJobs };
@@ -738,8 +831,19 @@ function getJob(id) {
   return job ? clone(job) : null;
 }
 
+async function getJobAsync(id) {
+  const mem = getJob(id);
+  if (mem) return mem;
+  const dbJob = await db.getJobPayloadById(id);
+  if (dbJob) {
+    state.jobs.unshift(dbJob);
+    state.jobs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }
+  return dbJob ? clone(dbJob) : null;
+}
+
 /**
- * Build a flat searchable list of all generated documents across every saved search.
+ * Build a flat searchable list of generated documents across the shared Vault.
  */
 function listVaultDocuments(q = '') {
   const query = String(q || '').trim().toLowerCase();
@@ -808,15 +912,17 @@ function reEvaluateJobCrossCheckInPlace(job) {
  */
 async function refreshSavedVerifications(targetJobId = null) {
   let updatedCount = 0;
+  const updatedJobs = [];
   for (const job of state.jobs) {
     if (targetJobId && job.id !== targetJobId) continue;
     if (reEvaluateJobCrossCheckInPlace(job)) {
       updatedCount += 1;
+      updatedJobs.push(clone(job));
     }
   }
 
   if (updatedCount > 0) {
-    await persistAsync();
+    await persistAsync(() => db.upsertJobsBatch(updatedJobs));
   }
 
   return { updatedCount };
@@ -832,10 +938,13 @@ function clone(value) {
 
 module.exports = {
   initStore,
+  syncJobsFromDb,
   cleanupOrphanStagingDirs,
   createQueuedJob,
   resetJobForRerun,
   markJobRunning,
+  recordJobProgressSync,
+  scheduleProgressFlush,
   appendJobProgress,
   completeJob,
   setJobMergedPdf,
@@ -847,6 +956,7 @@ module.exports = {
   refreshSavedVerifications,
   listJobs,
   getJob,
+  getJobAsync,
   listVaultDocuments,
   DOWNLOADS_ROOT,
   VAULT_ROOT,

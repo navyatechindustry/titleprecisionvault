@@ -3,8 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#09070A">
+  <script>
+    (function () {
+      var theme = null;
+      try {
+        theme = localStorage.getItem('vault_theme');
+      } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        theme =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (cs) cs.setAttribute('content', theme);
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute('content', theme === 'light' ? '#F7F8FC' : '#09070A');
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,29 +38,47 @@
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js" defer></script>
   <script src="/errors.js" defer></script>
 </head>
-<body class="min-h-screen bg-[#09070A] text-[#F5F2F6] antialiased p-2.5 sm:p-4 lg:p-6">
-  <div class="app-shell max-w-[1440px] mx-auto min-h-[calc(100vh-1.25rem)] sm:min-h-[calc(100vh-2rem)] lg:min-h-[calc(100vh-3rem)] p-4 sm:p-5 flex flex-col gap-5">
+<body class="min-h-screen antialiased p-2.5 sm:p-4 lg:p-6">
+  <div class="app-shell max-w-[1440px] mx-auto min-h-[calc(100vh-1.25rem)] sm:min-h-[calc(100vh-2rem)] lg:min-h-[calc(100vh-3rem)] flex flex-col gap-5">
     <!-- Top Header Bar -->
     <header class="bento-panel px-4 sm:px-6 py-4">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
         <div class="flex items-center gap-3.5 min-w-0">
-          <span class="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[rgba(251,113,133,0.12)] border border-[rgba(251,113,133,0.36)] text-[#FB7185] shadow-[0_0_24px_rgba(251,113,133,0.18)] shrink-0">
+          <span class="pill-red inline-flex h-11 w-11 items-center justify-center rounded-xl shrink-0">
             <i data-lucide="alert-octagon" class="h-5 w-5" aria-hidden="true"></i>
           </span>
           <div class="min-w-0">
-            <h1 class="text-lg sm:text-xl font-bold tracking-tight">
-              <span class="text-[#F5F2F6]">Error Monitor</span>
-              <span class="text-[#A792A4] font-semibold">&amp; Diagnostics</span>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight theme-text-primary">
+              Error Monitor <span class="theme-text-muted font-normal">/</span> <span class="theme-text-accent">Diagnostics</span>
             </h1>
-            <p class="text-xs text-[#9A8F9E] mt-0.5">Per-address failure logs, auto-captured Playwright screenshots, partial scrape data &amp; WhatsApp admin alerts</p>
+            <p class="text-xs theme-text-secondary mt-0.5">Per-address failure logs, auto-captured Playwright screenshots, partial scrape data &amp; WhatsApp admin alerts</p>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <!-- Sun/Moon Theme Toggle -->
+          <button
+            type="button"
+            id="errors-theme-toggle-btn"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to light theme"
+            title="Toggle Dark / Light Mode"
+            class="theme-toggle-btn"
+          >
+            <span class="theme-seg-option theme-seg-light" aria-hidden="true">
+              <i data-lucide="sun" class="h-3.5 w-3.5"></i>
+            </span>
+            <span class="theme-seg-option theme-seg-dark" aria-hidden="true">
+              <i data-lucide="moon" class="h-3.5 w-3.5"></i>
+            </span>
+          </button>
+
           <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full pill-green text-xs font-semibold">
-            <span class="h-2 w-2 rounded-full bg-[#34D399] shadow-[0_0_8px_#34D399]" aria-hidden="true"></span>
+            <span class="status-dot" aria-hidden="true"></span>
             <span>Live + 5s Auto-Refresh</span>
           </span>
           <button
@@ -49,57 +86,83 @@
             id="refresh-now-btn"
             class="btn-glass-outline inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs cursor-pointer"
           >
-            <i data-lucide="refresh-cw" class="h-3.5 w-3.5 text-[#C595BC]" aria-hidden="true"></i>
+            <i data-lucide="refresh-cw" class="h-3.5 w-3.5 theme-text-accent" aria-hidden="true"></i>
             <span>Refresh</span>
           </button>
+          <span id="errors-role-pill" hidden class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-green">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="errors-role-text">Access Active</span>
+          </span>
+
+          <a
+            href="/admin.html"
+            id="errors-admin-link"
+            hidden
+            class="btn-glass-outline inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs"
+          >
+            <i data-lucide="key-round" class="h-3.5 w-3.5 theme-text-accent" aria-hidden="true"></i>
+            <span>Admin Keys</span>
+          </a>
           <a
             href="/"
-            class="btn-mauve-tint inline-flex items-center justify-center gap-1.5 px-4 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs"
+            class="btn-accent-tint inline-flex items-center justify-center gap-1.5 px-4 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs"
           >
             <i data-lucide="arrow-left" class="h-3.5 w-3.5" aria-hidden="true"></i>
             <span>Back to Vault</span>
           </a>
+          <button
+            type="button"
+            id="errors-logout-btn"
+            data-logout-btn
+            class="btn-glass-outline inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs cursor-pointer"
+          >
+            <i data-lucide="log-out" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span>Log Out</span>
+          </button>
         </div>
       </div>
     </header>
 
     <main class="flex-1 space-y-5">
-      <!-- Top Summary Bento Cards -->
+      <!-- Top Summary KPI Cards -->
       <section aria-label="Error summary metrics" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
           <div class="min-w-0">
-            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Total Unresolved Errors</p>
-            <p id="err-kpi-unresolved" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#FB7185] tabular-nums">0</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary leading-snug">Total Unresolved Errors</p>
+            <p id="err-kpi-unresolved" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-red tabular-nums">0</p>
+            <p class="mt-1.5 text-[11px] theme-text-secondary truncate">Open incidents</p>
           </div>
-          <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(251,113,133,0.12)] border border-[rgba(251,113,133,0.34)] text-[#FB7185] inline-flex items-center justify-center shrink-0">
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
             <i data-lucide="shield-alert" class="h-5 w-5" aria-hidden="true"></i>
           </span>
         </div>
 
-        <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
           <div class="min-w-0">
-            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Unique Failed Addresses</p>
-            <p id="err-kpi-addresses" class="kpi-value mt-2 text-[32px] leading-none font-bold text-[#F5F2F6] tabular-nums">0</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary leading-snug">Unique Failed Addresses</p>
+            <p id="err-kpi-addresses" class="kpi-value mt-1.5 text-[32px] leading-none font-bold theme-text-primary tabular-nums">0</p>
+            <p class="mt-1.5 text-[11px] theme-text-secondary truncate">Grouped parcels</p>
           </div>
-          <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(251,191,36,0.12)] border border-[rgba(251,191,36,0.3)] text-[#FBBF24] inline-flex items-center justify-center shrink-0">
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
             <i data-lucide="map-pin-off" class="h-5 w-5" aria-hidden="true"></i>
           </span>
         </div>
 
-        <div class="bento-card bento-card-glow kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div class="bento-card kpi-bento-card p-5 flex items-center justify-between gap-2.5 sm:gap-3">
           <div class="min-w-0">
-            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Most Common Failure Step</p>
-            <p id="err-kpi-step" class="mt-2 text-xs sm:text-sm font-bold text-[#F5F2F6] truncate">—</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary leading-snug">Most Common Failure Step</p>
+            <p id="err-kpi-step" class="mt-2 text-xs sm:text-sm font-bold theme-text-primary truncate">—</p>
+            <p class="mt-1.5 text-[11px] theme-text-secondary truncate">Pipeline bottleneck</p>
           </div>
-          <span class="kpi-icon-badge h-11 w-11 rounded-full bg-[rgba(197,149,188,0.14)] border border-[rgba(197,149,188,0.3)] text-[#C595BC] inline-flex items-center justify-center shrink-0">
+          <span class="kpi-icon-badge theme-icon-badge h-11 w-11 rounded-full inline-flex items-center justify-center shrink-0">
             <i data-lucide="git-commit-horizontal" class="h-5 w-5" aria-hidden="true"></i>
           </span>
         </div>
 
-        <div class="bento-card bento-card-glow kpi-bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div class="bento-card kpi-bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div class="min-w-0">
-            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9A8F9E] leading-snug">Housekeeping</p>
-            <p id="err-kpi-resolved-count" class="mt-1.5 sm:mt-2 text-xs text-[#9A8F9E] tabular-nums">0 resolved logged</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] theme-text-secondary leading-snug">Housekeeping</p>
+            <p id="err-kpi-resolved-count" class="mt-1.5 sm:mt-2 text-xs theme-text-secondary tabular-nums">0 resolved logged</p>
           </div>
           <button
             type="button"
@@ -116,12 +179,12 @@
         <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 flex-1">
           <div class="relative flex-1 min-w-52">
             <label for="filter-address" class="visually-hidden">Search errors by address</label>
-            <i data-lucide="search" class="h-4 w-4 text-[#9A8F9E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+            <i data-lucide="search" class="h-4 w-4 theme-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
             <input
               type="search"
               id="filter-address"
               placeholder="Search by address, step, or message..."
-              class="dark-input w-full pl-10 pr-4 py-2 rounded-full text-sm"
+              class="saas-input dark-input w-full pl-10 pr-4 py-2 rounded-full text-sm"
             >
           </div>
 
@@ -129,7 +192,7 @@
             <label for="filter-step" class="visually-hidden">Filter by failure step</label>
             <select
               id="filter-step"
-              class="dark-input w-full sm:w-auto px-4 py-2 rounded-full text-sm"
+              class="saas-input dark-input w-full sm:w-auto px-4 py-2 rounded-full text-sm"
             >
               <option value="">All Steps</option>
               <option value="PA Profile Load">PA Profile Load</option>
@@ -147,7 +210,7 @@
             <label for="filter-category" class="visually-hidden">Filter by error category</label>
             <select
               id="filter-category"
-              class="dark-input w-full sm:w-auto px-4 py-2 rounded-full text-sm"
+              class="saas-input dark-input w-full sm:w-auto px-4 py-2 rounded-full text-sm"
             >
               <option value="">All Categories</option>
               <option value="ADDRESS_NOT_FOUND">ADDRESS_NOT_FOUND</option>
@@ -187,40 +250,40 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- Left Pane: Address-Grouped Error List -->
         <section aria-labelledby="groups-heading" class="lg:col-span-5 bento-panel overflow-hidden">
-          <div class="px-5 py-3.5 border-b border-[rgba(255,255,255,0.075)] bg-[#17131B] flex items-center justify-between">
-            <h2 id="groups-heading" class="text-sm font-semibold text-[#F5F2F6]">Failed Addresses</h2>
-            <span id="groups-count-label" class="text-xs text-[#9A8F9E] tabular-nums">0 groups</span>
+          <div class="px-5 py-3.5 border-b theme-border-subtle bento-subcard rounded-none border-x-0 border-t-0 flex items-center justify-between">
+            <h2 id="groups-heading" class="text-sm font-semibold theme-text-primary">Failed Addresses</h2>
+            <span id="groups-count-label" class="text-xs theme-text-secondary tabular-nums">0 groups</span>
           </div>
 
           <div id="groups-empty" hidden class="p-8 text-center">
             <div class="mx-auto h-11 w-11 rounded-full pill-green inline-flex items-center justify-center mb-3">
               <i data-lucide="check-circle-2" class="h-5 w-5" aria-hidden="true"></i>
             </div>
-            <p class="text-sm font-semibold text-[#F5F2F6]">No matching error logs</p>
-            <p class="text-xs text-[#9A8F9E] mt-1">All searches matched current filters cleanly, or switch to <strong>All</strong> to view resolved errors.</p>
+            <p class="text-sm font-semibold theme-text-primary">No matching error logs</p>
+            <p class="text-xs theme-text-secondary mt-1">All searches matched current filters cleanly, or switch to <strong>All</strong> to view resolved errors.</p>
           </div>
 
-          <div id="groups-list" class="divide-y divide-[rgba(255,255,255,0.06)] max-h-[42vh] lg:max-h-[70vh] overflow-y-auto dark-scroll"></div>
+          <div id="groups-list" class="theme-divide-subtle max-h-[42vh] lg:max-h-[70vh] overflow-y-auto theme-scroll"></div>
         </section>
 
         <!-- Right Pane: Diagnostic Inspector -->
         <section aria-labelledby="inspector-heading" class="lg:col-span-7 bento-panel p-5 sm:p-6">
-          <div id="inspector-empty" class="py-16 text-center text-sm text-[#9A8F9E]">
+          <div id="inspector-empty" class="py-16 text-center text-sm theme-text-secondary">
             Select a failed address entry on the left to inspect its screenshot, URL, partial scraped data, and full stack trace.
           </div>
 
           <div id="inspector-body" hidden class="space-y-5">
-            <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[rgba(255,255,255,0.075)]">
+            <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b theme-border-subtle">
               <div>
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                   <span id="insp-step-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-amber">—</span>
                   <span id="insp-category-pill" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-muted font-mono-code">—</span>
-                  <span id="insp-resolved-pill" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-red">Unresolved</span>
+                  <span id="insp-resolved-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold pill-red">Unresolved</span>
                   <span id="insp-cleanup-badge" hidden class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold pill-muted">Partial files auto-deleted</span>
                   <span id="insp-whatsapp-badge" hidden class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold pill-green">WhatsApp Alert Sent</span>
                 </div>
-                <h2 id="inspector-heading" class="text-lg font-bold text-[#F5F2F6]">—</h2>
-                <p id="insp-timestamp" class="text-xs text-[#9A8F9E] font-mono-code mt-0.5">—</p>
+                <h2 id="inspector-heading" class="text-lg font-bold theme-text-primary">—</h2>
+                <p id="insp-timestamp" class="text-xs theme-text-secondary font-mono-code mt-0.5">—</p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -230,10 +293,10 @@
                     id="copy-debug-btn"
                     class="btn-glass-outline inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs cursor-pointer"
                   >
-                    <i data-lucide="clipboard-copy" class="h-3.5 w-3.5 text-[#C595BC]" aria-hidden="true"></i>
+                    <i data-lucide="clipboard-copy" class="h-3.5 w-3.5 theme-text-accent" aria-hidden="true"></i>
                     <span>Copy Debug Report</span>
                   </button>
-                  <span id="copy-tip" role="status" class="text-xs font-semibold text-[#34D399] opacity-0 transition-opacity"></span>
+                  <span id="copy-tip" role="status" class="text-xs font-semibold theme-text-green opacity-0 transition-opacity"></span>
                 </span>
 
                 <button
@@ -248,7 +311,7 @@
                 <button
                   type="button"
                   id="retry-address-btn"
-                  class="btn-mauve-tint inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs cursor-pointer"
+                  class="btn-accent-tint inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-full text-xs cursor-pointer"
                 >
                   <i data-lucide="rotate-cw" class="h-3.5 w-3.5" aria-hidden="true"></i>
                   <span>Retry Address</span>
@@ -277,48 +340,48 @@
 
             <!-- Failed URL -->
             <div class="text-xs space-y-1">
-              <p class="font-semibold uppercase tracking-wider text-[#9A8F9E]">Failed URL</p>
-              <p id="insp-url-wrap" class="break-all text-[#F5F2F6]"></p>
+              <p class="font-semibold uppercase tracking-wider theme-text-secondary">Failed URL</p>
+              <p id="insp-url-wrap" class="break-all theme-text-primary"></p>
             </div>
 
             <!-- Error Message Box + Collapsible Stack Trace -->
-            <div class="rounded-2xl border border-[rgba(251,113,133,0.34)] bg-[rgba(251,113,133,0.08)] p-4 space-y-3">
+            <div class="theme-alert-error rounded-2xl p-4 space-y-3">
               <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-[#FB7185]">Error Message</p>
-                <p id="insp-message" class="mt-1 text-sm font-medium text-[#F5F2F6] break-words"></p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider theme-text-red">Error Message</p>
+                <p id="insp-message" class="mt-1 text-sm font-medium theme-text-primary break-words"></p>
               </div>
 
-              <details class="border-t border-[rgba(251,113,133,0.22)] pt-2.5">
-                <summary class="text-xs font-semibold text-[#FDA4AF] cursor-pointer select-none">
+              <details class="border-t theme-border-subtle pt-2.5">
+                <summary class="text-xs font-semibold theme-alert-error-text cursor-pointer select-none">
                   View Full Stack Trace
                 </summary>
-                <pre tabindex="0" role="region" aria-label="Full error stack trace" class="mt-2 p-3.5 rounded-xl bg-[#09070A] border border-[rgba(255,255,255,0.08)] text-[#F5F2F6] text-xs font-mono-code overflow-x-auto max-h-60 dark-scroll"><code id="insp-stack"></code></pre>
+                <pre tabindex="0" role="region" aria-label="Full error stack trace" class="theme-stack-pre mt-2 p-3.5 rounded-xl text-xs font-mono-code overflow-x-auto max-h-60 theme-scroll"><code id="insp-stack"></code></pre>
               </details>
             </div>
 
             <!-- Failure Screenshot Preview -->
             <div class="space-y-2">
               <div class="flex items-center justify-between">
-                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Failure Screenshot</h3>
-                <span id="insp-shot-name" class="text-[11px] font-mono-code text-[#9A8F9E]"></span>
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider theme-text-secondary">Failure Screenshot</h3>
+                <span id="insp-shot-name" class="text-[11px] font-mono-code theme-text-secondary"></span>
               </div>
-              <div id="insp-shot-empty" hidden class="rounded-2xl border border-dashed border-[rgba(255,255,255,0.14)] bg-[#0D0A0F] p-6 text-center text-xs text-[#9A8F9E]">
+              <div id="insp-shot-empty" hidden class="rounded-2xl border border-dashed theme-border-subtle theme-surface-input p-6 text-center text-xs theme-text-secondary">
                 No screenshot was captured (failure occurred before a browser page opened).
               </div>
               <button
                 type="button"
                 id="insp-shot-btn"
                 hidden
-                class="w-full block rounded-2xl border border-[rgba(255,255,255,0.1)] overflow-hidden bg-[#0D0A0F] hover:border-[#C595BC] transition-colors cursor-zoom-in text-left"
+                class="w-full block rounded-2xl border theme-border-subtle theme-surface-input hover:border-[var(--accent)] transition-colors cursor-zoom-in text-left overflow-hidden"
                 aria-label="Open full-size failure screenshot"
               >
-                <img id="insp-shot-img" src="" alt="Playwright browser state at failure" class="w-full max-h-72 object-contain bg-[#09070A]">
+                <img id="insp-shot-img" src="" alt="Playwright browser state at failure" class="w-full max-h-72 object-contain">
               </button>
             </div>
 
             <!-- Partial Data Scraped -->
             <div class="space-y-2">
-              <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]">Partial Data Scraped Before Failure</h3>
+              <h3 class="text-[11px] font-semibold uppercase tracking-wider theme-text-secondary">Partial Data Scraped Before Failure</h3>
               <div id="insp-partial-box" class="bento-subcard p-4 text-xs"></div>
             </div>
           </div>
@@ -332,10 +395,10 @@
     id="screenshot-modal"
     closedby="any"
     aria-labelledby="screenshot-modal-title"
-    class="modal-shell w-[min(96vw,76rem)] md:w-[min(95vw,76rem)] max-h-[92dvh] m-auto p-0 rounded-[20px] sm:rounded-[22px] shadow-2xl overflow-hidden"
+    class="modal-shell w-[min(96vw,76rem)] md:w-[min(95vw,76rem)] max-h-[92dvh] m-auto p-0 rounded-2xl overflow-hidden"
   >
-    <div class="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[rgba(255,255,255,0.08)] bg-[#17131B] flex items-center justify-between gap-3">
-      <h1 id="screenshot-modal-title" class="text-sm font-semibold text-[#F5F2F6] truncate">Failure Screenshot</h1>
+    <div class="px-4 sm:px-5 py-3 sm:py-3.5 border-b theme-border-subtle theme-surface-card flex items-center justify-between gap-3">
+      <h1 id="screenshot-modal-title" class="text-sm font-semibold theme-text-primary truncate">Failure Screenshot</h1>
       <form method="dialog">
         <button
           type="submit"
@@ -347,7 +410,7 @@
         </button>
       </form>
     </div>
-    <div class="overflow-auto bg-[#09070A] flex-1 p-3 flex items-center justify-center dark-scroll">
+    <div class="overflow-auto theme-surface-input flex-1 p-3 flex items-center justify-center theme-scroll">
       <img id="screenshot-modal-img" src="" alt="Full-size Playwright failure screenshot" class="max-w-full h-auto rounded-lg">
     </div>
   </dialog>

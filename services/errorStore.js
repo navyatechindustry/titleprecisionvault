@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const db = require('./db');
+
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
 const ERRORS_FILE = path.join(DATA_DIR, 'errors.json');
 const SCREENSHOTS_DIR = path.join(DATA_DIR, 'error_screenshots');
@@ -57,49 +59,60 @@ function normalizeWhatsappAlert(raw) {
 }
 
 /**
- * Initialize /data/errors.json and /data/error_screenshots/ safely.
+ * Initialize errors from Turso/libSQL (seeding from /data/errors.json once if empty) and /data/error_screenshots/.
  */
-function initErrorStore() {
+async function initErrorStore() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
 
-  if (!fs.existsSync(ERRORS_FILE)) {
-    state = { version: 1, errors: [] };
-    writeAtomicSync(state);
-    return;
+  let localErrors = [];
+  if (fs.existsSync(ERRORS_FILE)) {
+    try {
+      const raw = fs.readFileSync(ERRORS_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.errors)) {
+        localErrors = parsed.errors.map((err) => ({
+          ...err,
+          whatsappAlert: normalizeWhatsappAlert(err.whatsappAlert)
+        }));
+      }
+    } catch (err) {
+      const backupPath = `${ERRORS_FILE}.corrupt.${Date.now()}`;
+      try {
+        fs.copyFileSync(ERRORS_FILE, backupPath);
+      } catch {
+        // Ignore backup write failures.
+      }
+      console.error('[errorStore] Failed to parse errors.json:', err.message);
+    }
   }
 
+  let dbErrors = [];
   try {
-    const raw = fs.readFileSync(ERRORS_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.errors)) {
-      let dirty = false;
-      state = {
-        version: 1,
-        errors: parsed.errors.map((err) => {
-          if (!err.whatsappAlert || typeof err.whatsappAlert !== 'object') {
-            dirty = true;
-          }
-          return {
-            ...err,
-            whatsappAlert: normalizeWhatsappAlert(err.whatsappAlert)
-          };
-        })
-      };
-      if (dirty) {
-        writeAtomicSync(state);
-      }
-    } else {
-      state = { version: 1, errors: [] };
-    }
+    dbErrors = await db.listErrorPayloads();
   } catch (err) {
-    const backupPath = `${ERRORS_FILE}.corrupt.${Date.now()}`;
+    console.error('[errorStore] Failed to load errors from database; falling back to local snapshot:', err.message);
+    dbErrors = [];
+  }
+
+  if (dbErrors.length > 0) {
+    state = {
+      version: 1,
+      errors: dbErrors.map((err) => ({
+        ...err,
+        whatsappAlert: normalizeWhatsappAlert(err.whatsappAlert)
+      }))
+    };
+    writeAtomicSync(state);
+  } else if (localErrors.length > 0) {
+    state = { version: 1, errors: localErrors };
+    writeAtomicSync(state);
     try {
-      fs.copyFileSync(ERRORS_FILE, backupPath);
-    } catch {
-      // Ignore backup write failures.
+      await db.upsertErrorsBatch(state.errors);
+    } catch (err) {
+      console.error('[errorStore] Failed initial local-to-cloud error import:', err.message);
     }
-    console.error('[errorStore] Failed to parse errors.json; starting clean:', err.message);
+  } else {
     state = { version: 1, errors: [] };
     writeAtomicSync(state);
   }
@@ -112,14 +125,17 @@ function writeAtomicSync(nextState) {
   fs.renameSync(tmpFile, ERRORS_FILE);
 }
 
-function persistAsync() {
+function persistAsync(dbSyncFn = null) {
   const snapshot = JSON.parse(JSON.stringify(state));
   writeChain = writeChain
-    .then(() => {
+    .then(async () => {
       writeAtomicSync(snapshot);
+      if (typeof dbSyncFn === 'function') {
+        await dbSyncFn();
+      }
     })
     .catch((err) => {
-      console.error('[errorStore] Atomic write failed:', err);
+      console.error('[errorStore] Persistence sync failed:', err);
     });
   return writeChain;
 }
@@ -246,7 +262,8 @@ async function addError({
   };
 
   state.errors.unshift(entry);
-  await persistAsync();
+  const entryCopy = clone(entry);
+  await persistAsync(() => db.upsertErrorRecord(entryCopy));
   return clone(entry);
 }
 
@@ -289,9 +306,14 @@ function buildSummary(allSorted) {
 }
 
 /**
- * Return filtered errors (newest first) plus global summary metrics.
+ * Return filtered errors (newest first) plus summary metrics.
  */
-function listErrors({ address = '', category = '', step = '', resolved = '' } = {}) {
+function listErrors({
+  address = '',
+  category = '',
+  step = '',
+  resolved = ''
+} = {}) {
   const sorted = [...state.errors].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
   const summary = buildSummary(sorted);
 
@@ -375,7 +397,8 @@ async function recordErrorWhatsappSuccess(id, { messageId = null, sentAt = null,
     lastError: null
   };
 
-  await persistAsync();
+  const targetCopy = clone(target);
+  await persistAsync(() => db.upsertErrorRecord(targetCopy));
   return clone(target);
 }
 
@@ -395,7 +418,8 @@ async function recordErrorWhatsappFailure(id, errorMessage, recipient = null) {
     lastError: String(errorMessage || 'WhatsApp alert delivery failed.')
   };
 
-  await persistAsync();
+  const failTargetCopy = clone(target);
+  await persistAsync(() => db.upsertErrorRecord(failTargetCopy));
   return clone(target);
 }
 
@@ -408,7 +432,8 @@ async function setErrorResolved(id, explicitResolved) {
 
   target.resolved = typeof explicitResolved === 'boolean' ? explicitResolved : !target.resolved;
   target.resolvedAt = target.resolved ? new Date().toISOString() : null;
-  await persistAsync();
+  const resolvedCopy = clone(target);
+  await persistAsync(() => db.upsertErrorRecord(resolvedCopy));
   return clone(target);
 }
 
@@ -421,17 +446,19 @@ async function resolveErrorsByAddress(sanitizedAddress) {
 
   const now = new Date().toISOString();
   let count = 0;
+  const updatedEntries = [];
 
   for (const err of state.errors) {
     if (!err.resolved && String(err.sanitizedAddress || err.address || '').toUpperCase() === key) {
       err.resolved = true;
       err.resolvedAt = now;
       count += 1;
+      updatedEntries.push(clone(err));
     }
   }
 
   if (count > 0) {
-    await persistAsync();
+    await persistAsync(() => db.upsertErrorsBatch(updatedEntries));
   }
   return count;
 }
@@ -457,25 +484,37 @@ async function deleteError(id) {
   if (idx === -1) return null;
 
   const [removed] = state.errors.splice(idx, 1);
-  await persistAsync();
+  await persistAsync(() => db.deleteErrorRecord(removed.id));
   removeScreenshotSafe(removed.screenshotFile);
   return clone(removed);
 }
 
 /**
- * Delete all resolved error entries and their screenshots.
+ * Delete all resolved error entries and unlink unreferenced screenshots.
  */
 async function deleteResolvedErrors() {
   const toRemove = state.errors.filter((e) => e.resolved);
   if (toRemove.length === 0) return 0;
 
   state.errors = state.errors.filter((e) => !e.resolved);
-  await persistAsync();
+  await persistAsync(() => db.deleteResolvedErrorRecords());
 
   for (const item of toRemove) {
-    removeScreenshotSafe(item.screenshotFile);
+    if (!item.screenshotFile) continue;
+    const stillReferenced = state.errors.some((e) => e.screenshotFile === item.screenshotFile);
+    if (!stillReferenced) {
+      removeScreenshotSafe(item.screenshotFile);
+    }
   }
   return toRemove.length;
+}
+
+/**
+ * Check whether a screenshot file belongs to a logged error entry.
+ */
+function hasScreenshotFile(baseFilename) {
+  if (!baseFilename) return false;
+  return state.errors.some((err) => err.screenshotFile === baseFilename);
 }
 
 function clone(value) {
@@ -488,6 +527,7 @@ module.exports = {
   writeErrorLogTxt,
   addError,
   getError,
+  hasScreenshotFile,
   listErrors,
   getGroupedErrors,
   recordErrorWhatsappSuccess,

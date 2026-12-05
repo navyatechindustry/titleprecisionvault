@@ -31,6 +31,28 @@
   const retryAddressBtn = document.getElementById('retry-address-btn');
   const toggleResolveBtn = document.getElementById('toggle-resolve-btn');
   const deleteErrorBtn = document.getElementById('delete-error-btn');
+  const errorsAdminLink = document.getElementById('errors-admin-link');
+  const errorsRolePill = document.getElementById('errors-role-pill');
+  const errorsRoleText = document.getElementById('errors-role-text');
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      ...options
+    });
+    let data = null;
+    try {
+      data = await res.clone().json();
+    } catch {
+      data = null;
+    }
+    if (window.VaultSession?.handleApiAuthError(res, data)) {
+      const err = new Error(data?.message || 'Session or license validation required.');
+      err.handledAuthRedirect = true;
+      throw err;
+    }
+    return { res, data: data || {} };
+  }
 
   const inspUrlWrap = document.getElementById('insp-url-wrap');
   const inspMessage = document.getElementById('insp-message');
@@ -164,13 +186,13 @@
 
     const palette =
       variant === 'success'
-        ? 'border-[rgba(52,211,153,0.42)] bg-[rgba(18,15,21,0.95)] text-[#34D399]'
+        ? 'theme-toast-success'
         : variant === 'error'
-          ? 'border-[rgba(251,113,133,0.45)] bg-[rgba(18,15,21,0.95)] text-[#FDA4AF]'
-          : 'border-[rgba(197,149,188,0.38)] bg-[rgba(18,15,21,0.95)] text-[#F5F2F6]';
+          ? 'theme-toast-error'
+          : 'theme-toast-info';
 
     const toast = document.createElement('div');
-    toast.className = `toast-item flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border shadow-[0_18px_45px_rgba(0,0,0,0.6)] text-sm font-medium ${palette}`;
+    toast.className = `toast-item flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-sm font-medium ${palette}`;
     toast.setAttribute('popover', 'manual');
 
     const span = document.createElement('span');
@@ -180,7 +202,7 @@
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Dismiss notification');
-    closeBtn.className = 'p-1 rounded-full hover:bg-[rgba(255,255,255,0.08)] text-current cursor-pointer shrink-0';
+    closeBtn.className = 'p-1 rounded-full hover:opacity-75 transition-opacity text-current cursor-pointer shrink-0';
     closeBtn.textContent = '✕';
 
     let timer = null;
@@ -254,16 +276,16 @@
 
       const summaryEl = document.createElement('summary');
       summaryEl.className =
-        'px-4 py-3.5 bg-[#17131B] hover:bg-[rgba(197,149,188,0.08)] cursor-pointer flex items-center justify-between gap-2 select-none transition-colors';
+        'error-group-summary px-4 py-3.5 cursor-pointer flex items-center justify-between gap-2 select-none';
 
       const left = document.createElement('div');
       left.className = 'min-w-0';
       const addrTitle = document.createElement('p');
-      addrTitle.className = 'text-sm font-semibold text-[#F5F2F6] truncate';
+      addrTitle.className = 'text-sm font-semibold theme-text-primary truncate';
       addrTitle.textContent = group.address;
 
       const meta = document.createElement('p');
-      meta.className = 'text-[11px] text-[#9A8F9E] mt-0.5';
+      meta.className = 'text-[11px] theme-text-secondary mt-0.5';
       meta.textContent = `Latest: ${group.latestFailedStep} · ${formatTimestamp(group.latestTimestamp)}`;
       left.append(addrTitle, meta);
 
@@ -284,23 +306,21 @@
       details.append(summaryEl);
 
       const listWrap = document.createElement('div');
-      listWrap.className = 'divide-y divide-[rgba(255,255,255,0.05)] bg-[#120F15]';
+      listWrap.className = 'theme-divide-subtle';
 
       for (const err of group.errors || []) {
         const btn = document.createElement('button');
         btn.type = 'button';
         const isSelected = err.id === selectedErrorId;
-        btn.className = `w-full text-left px-4 py-3 pl-5 transition-colors cursor-pointer ${
-          isSelected
-            ? 'bg-[rgba(197,149,188,0.12)] border-l-4 border-[#C595BC]'
-            : 'hover:bg-[rgba(197,149,188,0.05)]'
+        btn.className = `error-entry-row w-full text-left px-4 py-3 pl-5 cursor-pointer ${
+          isSelected ? 'error-entry-selected' : ''
         }`;
 
         const rowTop = document.createElement('div');
         rowTop.className = 'flex items-center justify-between gap-2';
 
         const stepPill = document.createElement('span');
-        stepPill.className = 'text-xs font-semibold text-[#F5F2F6] truncate';
+        stepPill.className = 'text-xs font-semibold theme-text-primary truncate';
         stepPill.textContent = err.failedStep;
 
         const statePill = document.createElement('span');
@@ -312,7 +332,7 @@
         rowTop.append(stepPill, statePill);
 
         const msgPreview = document.createElement('p');
-        msgPreview.className = 'text-xs text-[#9A8F9E] truncate mt-1';
+        msgPreview.className = 'text-xs theme-text-secondary truncate mt-1';
         msgPreview.textContent = err.message;
 
         btn.append(rowTop, msgPreview);
@@ -401,7 +421,7 @@
       a.href = err.failedUrl;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      a.className = 'text-[#C595BC] hover:underline font-mono-code';
+      a.className = 'theme-text-accent hover:underline font-mono-code';
       a.textContent = err.failedUrl;
       inspUrlWrap.append(a);
     } else {
@@ -432,7 +452,7 @@
 
     if (entries.length === 0) {
       const p = document.createElement('p');
-      p.className = 'text-[#9A8F9E]';
+      p.className = 'theme-text-secondary';
       p.textContent = 'No partial fields were scraped before this step failed.';
       inspPartialBox.append(p);
     } else {
@@ -441,10 +461,10 @@
       for (const [k, v] of entries) {
         const div = document.createElement('div');
         const dt = document.createElement('dt');
-        dt.className = 'text-[11px] font-semibold uppercase tracking-wider text-[#9A8F9E]';
+        dt.className = 'text-[11px] font-semibold uppercase tracking-wider theme-text-secondary';
         dt.textContent = k;
         const dd = document.createElement('dd');
-        dd.className = 'text-[#F5F2F6] font-mono-code break-words mt-0.5';
+        dd.className = 'theme-text-primary font-mono-code break-words mt-0.5';
         dd.textContent = Array.isArray(v) ? v.join(' | ') : typeof v === 'object' ? JSON.stringify(v) : String(v);
         div.append(dt, dd);
         dl.append(div);
@@ -490,8 +510,8 @@
 
     copyTip.textContent = '';
     copyTip.className = ok
-      ? 'text-xs font-semibold text-[#34D399] opacity-100 transition-opacity'
-      : 'text-xs font-semibold text-[#FB7185] opacity-100 transition-opacity';
+      ? 'text-xs font-semibold theme-text-green opacity-100 transition-opacity'
+      : 'text-xs font-semibold theme-text-red opacity-100 transition-opacity';
 
     requestAnimationFrame(() => {
       copyTip.textContent = msg;
@@ -537,10 +557,9 @@
       sendingWhatsappErrorIds.add(err.id);
       renderWhatsappErrorButton(err.id);
       try {
-        const res = await fetch(`/api/errors/${encodeURIComponent(err.id)}/whatsapp`, {
+        const { res, data } = await apiFetch(`/api/errors/${encodeURIComponent(err.id)}/whatsapp`, {
           method: 'POST'
         });
-        const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Failed to send WhatsApp error alert.');
         }
@@ -551,7 +570,7 @@
         );
       } catch (e) {
         await fetchGroupedErrors();
-        showToast(e.message, 'error', 7000);
+        if (!e.handledAuthRedirect) showToast(e.message, 'error', 7000);
       } finally {
         sendingWhatsappErrorIds.delete(err.id);
         renderWhatsappErrorButton(findSelectedError()?.id || null);
@@ -564,16 +583,15 @@
     if (!err) return;
     retryAddressBtn.disabled = true;
     try {
-      const res = await fetch('/api/jobs', {
+      const { res, data } = await apiFetch('/api/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ address: err.address })
       });
-      const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Failed to retry address.');
       showToast(`Re-queued "${err.address}" in the main FIFO queue.`, 'success');
     } catch (e) {
-      showToast(e.message, 'error');
+      if (!e.handledAuthRedirect) showToast(e.message, 'error');
     } finally {
       retryAddressBtn.disabled = false;
     }
@@ -583,17 +601,16 @@
     const err = findSelectedError();
     if (!err) return;
     try {
-      const res = await fetch(`/api/errors/${encodeURIComponent(err.id)}/resolve`, {
+      const { res, data } = await apiFetch(`/api/errors/${encodeURIComponent(err.id)}/resolve`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ resolved: !err.resolved })
       });
-      const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to update status.');
       await fetchGroupedErrors();
       showToast(data.error.resolved ? 'Marked error as resolved.' : 'Reopened error log.', 'info');
     } catch (e) {
-      showToast(e.message, 'error');
+      if (!e.handledAuthRedirect) showToast(e.message, 'error');
     }
   });
 
@@ -601,26 +618,24 @@
     const err = findSelectedError();
     if (!err) return;
     try {
-      const res = await fetch(`/api/errors/${encodeURIComponent(err.id)}`, { method: 'DELETE' });
-      const data = await res.json();
+      const { res, data } = await apiFetch(`/api/errors/${encodeURIComponent(err.id)}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(data.error || 'Failed to delete error.');
       selectedErrorId = null;
       await fetchGroupedErrors();
       showToast('Deleted error log and screenshot.', 'info');
     } catch (e) {
-      showToast(e.message, 'error');
+      if (!e.handledAuthRedirect) showToast(e.message, 'error');
     }
   });
 
   clearResolvedBtn.addEventListener('click', async () => {
     try {
-      const res = await fetch('/api/errors?resolved=true', { method: 'DELETE' });
-      const data = await res.json();
+      const { res, data } = await apiFetch('/api/errors?resolved=true', { method: 'DELETE' });
       if (!res.ok) throw new Error(data.error || 'Failed to clear resolved logs.');
       await fetchGroupedErrors();
       showToast(`Cleared ${data.removedCount} resolved error log(s).`, 'success');
     } catch (e) {
-      showToast(e.message, 'error');
+      if (!e.handledAuthRedirect) showToast(e.message, 'error');
     }
   });
 
@@ -665,9 +680,8 @@
     if (resolvedFilter === 'false') params.set('resolved', 'false');
 
     try {
-      const res = await fetch(`/api/errors/grouped?${params.toString()}`);
+      const { res, data } = await apiFetch(`/api/errors/grouped?${params.toString()}`);
       if (!res.ok) return;
-      const data = await res.json();
       groups = data.groups || [];
       summary = data.summary || summary;
       renderSummary();
@@ -680,13 +694,50 @@
   function connectEvents() {
     if (typeof EventSource === 'undefined') return;
     const es = new EventSource('/api/events');
+    let lastAuthCheckMs = 0;
+
+    es.onerror = () => {
+      const now = Date.now();
+      if (now - lastAuthCheckMs < 3000) return;
+      lastAuthCheckMs = now;
+      window.VaultSession?.requireSession();
+    };
+
     for (const evtName of ['error:created', 'error:updated', 'error:deleted', 'job:failed', 'job:completed']) {
       es.addEventListener(evtName, () => fetchGroupedErrors());
     }
   }
 
-  refreshIcons();
-  fetchGroupedErrors();
-  connectEvents();
-  setInterval(fetchGroupedErrors, 5000);
+  async function initErrorMonitor() {
+    refreshIcons();
+    const session = await window.VaultSession?.requireSession();
+    if (!session) return;
+
+    const isAdmin = session.role === 'admin';
+    if (errorsAdminLink) {
+      errorsAdminLink.hidden = !isAdmin;
+      errorsAdminLink.classList.toggle('hidden', !isAdmin);
+    }
+    if (errorsRolePill && errorsRoleText) {
+      errorsRolePill.hidden = false;
+      if (isAdmin) {
+        errorsRolePill.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-indigo';
+        errorsRoleText.textContent = 'Admin Mode';
+      } else {
+        const days = Math.max(0, Number(session.daysRemaining) || 0);
+        errorsRolePill.className =
+          days <= 5
+            ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-amber'
+            : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-green';
+        errorsRoleText.textContent = `Access Active • ${days} day${days === 1 ? '' : 's'} left`;
+      }
+    }
+
+    fetchGroupedErrors();
+    connectEvents();
+    setInterval(fetchGroupedErrors, 5000);
+    refreshIcons();
+  }
+
+  initErrorMonitor();
 })();

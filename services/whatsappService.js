@@ -322,6 +322,138 @@ function buildErrorAlertMessageBody({
   ].join('\n');
 }
 
+function buildSecurityAlertMessageBody({ ip, email, timestamp } = {}) {
+  const safeIp = String(ip || '').trim() || 'Unknown IP';
+  const safeEmail = String(email || '').trim() || 'Unknown account';
+  const safeTime = String(timestamp || new Date().toISOString()).trim();
+
+  return [
+    '🚨 *Security Alert — Title Precision Vault*',
+    'Failed Admin Key attempts detected.',
+    `IP: ${safeIp}`,
+    `Account: ${safeEmail}`,
+    `Time: ${safeTime}`
+  ].join('\n');
+}
+
+/**
+ * Send a WhatsApp security intrusion alert after repeated failed Admin Key attempts.
+ */
+async function sendSecurityAlertToWhatsApp({ ip, email, timestamp } = {}) {
+  const cfg = requireConfiguredWhatsApp();
+  const messageBody = buildSecurityAlertMessageBody({ ip, email, timestamp });
+
+  const { messageId } = await postMetaMessage(
+    cfg,
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: cfg.recipient,
+      type: 'text',
+      text: {
+        preview_url: false,
+        body: messageBody
+      }
+    },
+    'security alert delivery'
+  );
+
+  return {
+    success: true,
+    messageId,
+    sentAt: new Date().toISOString(),
+    recipient: cfg.formattedRecipient
+  };
+}
+
+function buildAccessKeyMessageBody({ keyCode, durationDays, clientNote } = {}) {
+  const safeKey = String(keyCode || '').trim() || 'N/A';
+  const parsedDays = Math.round(Number(durationDays));
+  const safeDays = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 30;
+  const safeClient = String(clientNote || '').trim() || 'Standard Client';
+
+  return [
+    '🔑 Access Key Generated — Title Precision Vault',
+    '━━━━━━━━━━━━━━━━━━━━',
+    'A new access key has been generated for Title Precision Vault by Navya Tech Industry.',
+    '',
+    `🎟️ New Key: ${safeKey}`,
+    `⏳ Validity: ${safeDays} Days (starts on first login)`,
+    `🏷️ Client: ${safeClient}`,
+    '',
+    'Enter this key on the Title Precision Vault login screen to unlock access.'
+  ].join('\n');
+}
+
+/**
+ * Send a newly generated or existing Access Key via Meta WhatsApp Cloud API (non-throwing).
+ */
+async function sendAccessKeyToWhatsApp({
+  keyCode,
+  durationDays,
+  clientNote = '',
+  recipientPhone = ''
+} = {}) {
+  const rawOverride = String(recipientPhone || '').trim();
+  const overrideDigits = rawOverride.replace(/\D/g, '');
+  let targetRecipient = null;
+
+  try {
+    if (rawOverride && (overrideDigits.length < 8 || overrideDigits.length > 15)) {
+      const err = new Error(
+        'Invalid recipient WhatsApp number. Enter country code + digits (e.g., 917451812065).'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const baseCfg = requireConfiguredWhatsApp();
+    targetRecipient = overrideDigits || baseCfg.recipient;
+    const formattedRecipient = `+${targetRecipient}`;
+    const targetCfg = {
+      ...baseCfg,
+      recipient: targetRecipient,
+      formattedRecipient
+    };
+
+    const messageBody = buildAccessKeyMessageBody({
+      keyCode,
+      durationDays,
+      clientNote
+    });
+
+    const { messageId } = await postMetaMessage(
+      targetCfg,
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: targetCfg.recipient,
+        type: 'text',
+        text: {
+          preview_url: false,
+          body: messageBody
+        }
+      },
+      'access key delivery'
+    );
+
+    return {
+      success: true,
+      messageId,
+      recipient: formattedRecipient
+    };
+  } catch (err) {
+    return {
+      success: false,
+      recipient: targetRecipient
+        ? `+${targetRecipient}`
+        : rawOverride || getFormattedRecipient() || null,
+      error: err.message || 'Failed to send access key on WhatsApp.',
+      statusCode: Number(err.statusCode) || 502
+    };
+  }
+}
+
 /**
  * Send a formatted admin failure alert text message via Meta's official WhatsApp Cloud API.
  */
@@ -475,6 +607,10 @@ module.exports = {
   buildWhatsappDocumentCaption,
   getPossibleReason,
   buildErrorAlertMessageBody,
+  buildSecurityAlertMessageBody,
+  buildAccessKeyMessageBody,
   sendErrorAlertToWhatsApp,
+  sendSecurityAlertToWhatsApp,
+  sendAccessKeyToWhatsApp,
   sendMergedPdfToWhatsApp
 };

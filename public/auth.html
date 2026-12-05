@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#09070A">
+  <script>
+    (function () {
+      var theme = null;
+      try {
+        theme = localStorage.getItem('vault_theme');
+      } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        theme =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (cs) cs.setAttribute('content', theme);
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute('content', theme === 'light' ? '#F7F8FC' : '#09070A');
+    })();
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Precision Vault">
+  <title>Unlock Vault | Title Precision Vault</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js" defer></script>
+  <script src="/auth.js" defer></script>
+</head>
+<body class="min-h-screen antialiased flex flex-col justify-between p-4 sm:p-6">
+  <!-- Minimal Auth Header with Theme Toggle -->
+  <header class="max-w-5xl w-full mx-auto flex items-center justify-between gap-4">
+    <div class="inline-flex items-center gap-3 text-left">
+      <span class="theme-brand-mark inline-flex h-10 w-10 items-center justify-center rounded-xl shrink-0">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" aria-hidden="true">
+          <path d="M4 8.5L12 4L20 8.5V15.5L12 20L4 15.5V8.5Z" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8.5 11.2L12 9.2L15.5 11.2V14.8L12 16.8L8.5 14.8V11.2Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+      </span>
+      <div>
+        <p class="text-sm font-bold tracking-tight theme-text-primary leading-tight">Title Precision Vault</p>
+        <p class="text-[11px] theme-text-secondary mt-0.5">by Navya Tech Industry</p>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      id="auth-theme-toggle-btn"
+      data-theme-toggle
+      aria-pressed="false"
+      aria-label="Switch to light theme"
+      title="Toggle Dark / Light Mode"
+      class="theme-toggle-btn"
+    >
+      <span class="theme-seg-option theme-seg-light" aria-hidden="true">
+        <i data-lucide="sun" class="h-3.5 w-3.5"></i>
+      </span>
+      <span class="theme-seg-option theme-seg-dark" aria-hidden="true">
+        <i data-lucide="moon" class="h-3.5 w-3.5"></i>
+      </span>
+    </button>
+  </header>
+
+  <!-- Centered SaaS Access-Key & Admin Login Card -->
+  <main class="flex-1 flex items-center justify-center py-8">
+    <section aria-labelledby="auth-heading" class="bento-card kpi-bento-card w-full max-w-md p-6 sm:p-8 space-y-5">
+      <div class="space-y-2 text-center">
+        <span id="auth-mode-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold pill-indigo">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="auth-mode-pill-text">Shared Vault · Multi-Device Access Key</span>
+        </span>
+        <h1 id="auth-heading" class="text-xl sm:text-2xl font-bold tracking-tight theme-text-primary">
+          Enter Access Key
+        </h1>
+        <p id="auth-subtitle" class="text-xs sm:text-sm theme-text-secondary">
+          Enter the access key provided by your administrator to unlock the shared Vault.
+        </p>
+      </div>
+
+      <!-- Expired/Revoked Banner -->
+      <div id="auth-expired-banner" hidden class="theme-alert-warning rounded-2xl p-3.5 flex items-start gap-2.5 text-xs">
+        <i data-lucide="alert-triangle" class="h-4 w-4 theme-text-amber shrink-0 mt-0.5" aria-hidden="true"></i>
+        <p class="theme-alert-warning-text leading-relaxed font-medium">
+          Your access key has expired. Enter a new key from your administrator to continue.
+        </p>
+      </div>
+
+      <!-- Existing Session Shortcut Banner -->
+      <div id="auth-active-session-banner" hidden class="bento-subcard p-3.5 flex items-center justify-between gap-3 text-xs">
+        <div class="min-w-0">
+          <p class="font-semibold theme-text-primary truncate">Active session: <span id="auth-current-session">—</span></p>
+          <p class="theme-text-secondary mt-0.5">Continue directly or enter another key/login below.</p>
+        </div>
+        <a id="auth-continue-link" href="/" class="btn-accent-tint btn-mauve-tint px-3 py-1.5 rounded-full text-xs shrink-0">Open</a>
+      </div>
+
+      <form id="auth-form" novalidate class="space-y-4">
+        <!-- Tier 1: Access-Key-Only Client Fields -->
+        <div id="client-key-fields">
+          <label for="access-key-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+            Access Key <span class="theme-text-red" aria-hidden="true">*</span>
+          </label>
+          <input
+            type="text"
+            id="access-key-input"
+            name="keyCode"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="32"
+            placeholder="TPV-XXXX-XXXX-XXXX"
+            class="saas-input dark-input w-full min-h-12 px-4 py-2.5 rounded-xl text-sm sm:text-base font-mono-code tracking-wider uppercase text-center"
+          >
+        </div>
+
+        <!-- Tier 2: Hardened Admin Login Fields -->
+        <div id="admin-login-fields" hidden class="space-y-4">
+          <div>
+            <label for="admin-email-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+              Admin Email <span class="theme-text-red" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="email"
+              id="admin-email-input"
+              name="email"
+              maxlength="120"
+              autocomplete="email"
+              placeholder="admin@company.com"
+              class="saas-input dark-input w-full min-h-11 px-4 py-2.5 rounded-xl text-sm"
+            >
+          </div>
+
+          <div>
+            <label for="admin-password-input" class="block text-xs font-semibold uppercase tracking-wider theme-text-secondary mb-1.5">
+              Admin Password <span class="theme-text-red" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="password"
+              id="admin-password-input"
+              name="password"
+              maxlength="128"
+              autocomplete="current-password"
+              placeholder="Enter admin password"
+              class="saas-input dark-input w-full min-h-11 px-4 py-2.5 rounded-xl text-sm"
+            >
+          </div>
+        </div>
+
+        <!-- CAPTCHA Verification (Turnstile or Local SVG Fallback) -->
+        <div id="auth-captcha-wrap" class="bento-subcard p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider theme-text-secondary">Security Verification</span>
+            <button
+              type="button"
+              id="captcha-refresh-btn"
+              class="inline-flex items-center gap-1 text-[11px] font-semibold theme-text-accent hover:underline cursor-pointer"
+            >
+              <i data-lucide="refresh-cw" class="h-3 w-3" aria-hidden="true"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          <div id="svg-captcha-box" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <img
+              id="captcha-svg-img"
+              src=""
+              alt="CAPTCHA security code"
+              class="h-14 w-[188px] rounded-xl border theme-border-subtle shrink-0 mx-auto sm:mx-0 select-none"
+            >
+            <div class="flex-1 min-w-0">
+              <label for="captcha-answer-input" class="visually-hidden">Enter security code</label>
+              <input
+                type="text"
+                id="captcha-answer-input"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="8"
+                placeholder="Type code"
+                class="saas-input dark-input w-full min-h-11 px-3.5 py-2 rounded-xl text-sm font-mono-code tracking-widest uppercase text-center"
+              >
+            </div>
+          </div>
+
+          <div id="turnstile-box" hidden class="flex justify-center"></div>
+        </div>
+
+        <div id="auth-form-error" role="alert" hidden class="theme-alert-error rounded-xl p-3 text-xs font-medium theme-alert-error-text"></div>
+
+        <button
+          type="submit"
+          id="auth-submit-btn"
+          class="btn-primary-glow btn-mauve-glow w-full min-h-11 px-5 py-2.5 rounded-full text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span id="auth-submit-label">Unlock Vault</span>
+          <i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i>
+        </button>
+      </form>
+
+      <div class="pt-3 border-t theme-border-subtle flex items-center justify-between gap-3 text-xs">
+        <span id="auth-footer-hint" class="text-[11px] theme-text-muted">Keys work across all your authorized devices</span>
+        <button
+          type="button"
+          id="toggle-admin-mode-btn"
+          class="font-semibold theme-text-accent hover:underline shrink-0 cursor-pointer"
+        >
+          Admin Login
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="max-w-5xl w-full mx-auto text-center text-[11px] theme-text-muted">
+    Miami-Dade Property Research &amp; Automated Title Precision Pipeline
+  </footer>
+</body>
+</html>

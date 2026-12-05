@@ -7,8 +7,87 @@
   const navErrorCount = document.getElementById('nav-error-count');
   const mobileDockErrorCount = document.getElementById('mobile-dock-error-count');
   const popoutErrorsBtn = document.getElementById('popout-errors-btn');
-  const headerPopoutErrorsBtn = document.getElementById('header-popout-errors-btn');
-  const headerErrorDot = document.getElementById('header-error-dot');
+  const headerPageTitle = document.getElementById('header-page-title');
+  const sidebarWhatsappBtn = document.getElementById('sidebar-whatsapp-btn');
+  const navAdminLink = document.getElementById('nav-admin-link');
+  const headerAdminLink = document.getElementById('header-admin-link');
+  const sidebarLicenseCard = document.getElementById('sidebar-license-card');
+  const sidebarLicenseLabel = document.getElementById('sidebar-license-label');
+  const sidebarRenewLink = document.getElementById('sidebar-renew-link');
+  const headerLicenseBadge = document.getElementById('header-license-badge');
+  const headerLicenseText = document.getElementById('header-license-text');
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      ...options
+    });
+    let parsed = null;
+    try {
+      parsed = await res.clone().json();
+    } catch {
+      parsed = null;
+    }
+    if (window.VaultSession?.handleApiAuthError(res, parsed)) {
+      const authErr = new Error(parsed?.message || 'Session or license check required.');
+      authErr.handledAuthRedirect = true;
+      throw authErr;
+    }
+    return { res, data: parsed || {} };
+  }
+
+  function applySessionRoleAndLicense(auth) {
+    const isAdmin = auth?.role === 'admin';
+    if (navAdminLink) navAdminLink.hidden = !isAdmin;
+    if (headerAdminLink) {
+      headerAdminLink.hidden = !isAdmin;
+      headerAdminLink.classList.toggle('hidden', !isAdmin);
+    }
+    for (const btn of syncButtons) {
+      btn.hidden = false;
+    }
+
+    if (isAdmin) {
+      if (sidebarLicenseCard && sidebarLicenseLabel) {
+        sidebarLicenseCard.hidden = false;
+        sidebarLicenseLabel.className =
+          'inline-flex items-center gap-1.5 text-[11px] font-semibold theme-text-accent';
+        const spanEl = sidebarLicenseLabel.querySelector('span:last-child');
+        if (spanEl) spanEl.textContent = 'Admin Mode';
+      }
+      if (sidebarRenewLink) sidebarRenewLink.hidden = true;
+      if (headerLicenseBadge && headerLicenseText) {
+        headerLicenseBadge.hidden = false;
+        headerLicenseBadge.className =
+          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-indigo';
+        headerLicenseText.textContent = 'Admin Mode';
+      }
+      return;
+    }
+
+    const days = Math.max(0, Number(auth?.daysRemaining) || 0);
+    const expiringSoon = days <= 5;
+    const statusText = `Access Active • ${days} day${days === 1 ? '' : 's'} left`;
+
+    if (sidebarLicenseCard && sidebarLicenseLabel) {
+      sidebarLicenseCard.hidden = false;
+      sidebarLicenseLabel.className = expiringSoon
+        ? 'inline-flex items-center gap-1.5 text-[11px] font-semibold theme-text-amber'
+        : 'inline-flex items-center gap-1.5 text-[11px] font-semibold theme-text-green';
+      const spanEl = sidebarLicenseLabel.querySelector('span:last-child');
+      if (spanEl) spanEl.textContent = statusText;
+    }
+    if (sidebarRenewLink) {
+      sidebarRenewLink.hidden = !expiringSoon;
+    }
+    if (headerLicenseBadge && headerLicenseText) {
+      headerLicenseBadge.hidden = false;
+      headerLicenseBadge.className = expiringSoon
+        ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-amber'
+        : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold pill-green';
+      headerLicenseText.textContent = statusText;
+    }
+  }
 
   function isMobileViewport() {
     return window.matchMedia('(max-width: 768px)').matches;
@@ -128,6 +207,10 @@
   let activeWhatsappSendJobId = null;
   let recentWhatsappFeedJobId = null;
   let recentWhatsappFeedTimer = null;
+  let recentCompletedJobId = null;
+  let recentCompletedFeedTimer = null;
+  let activeJobPollTimer = null;
+  const activePollTrackIds = new Set();
 
   // --- Helpers ---
   function refreshIcons() {
@@ -278,10 +361,9 @@
     if (activeView === 'vault') renderVault();
 
     try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/whatsapp`, {
+      const { res, data } = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/whatsapp`, {
         method: 'POST'
       });
-      const data = await res.json().catch(() => ({}));
       if (data.job) {
         upsertJobInList(data.job);
       }
@@ -293,7 +375,7 @@
         'success'
       );
     } catch (err) {
-      showToast(err.message, 'error', 7000);
+      if (!err.handledAuthRedirect) showToast(err.message, 'error', 7000);
     } finally {
       sendingWhatsAppJobIds.delete(jobId);
       renderDetailPanel();
@@ -314,15 +396,15 @@
 
     if (isOn) {
       headerWhatsappToggleBtn.className =
-        'inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold pill-green hover:brightness-110 transition-all cursor-pointer';
+        'inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold pill-green hover:brightness-105 transition-all cursor-pointer';
       if (headerWhatsappDot) {
-        headerWhatsappDot.className = 'h-2 w-2 rounded-full bg-[#34D399] shadow-[0_0_8px_#34D399] shrink-0';
+        headerWhatsappDot.className = 'status-dot theme-text-green shrink-0';
       }
     } else {
       headerWhatsappToggleBtn.className =
         'btn-glass-outline inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm cursor-pointer';
       if (headerWhatsappDot) {
-        headerWhatsappDot.className = 'h-2 w-2 rounded-full bg-[#6E6373] shrink-0';
+        headerWhatsappDot.className = 'status-dot theme-text-muted shrink-0';
       }
     }
 
@@ -330,20 +412,22 @@
     if (iconEl) {
       iconEl.setAttribute(
         'class',
-        isOn ? 'h-4 w-4 text-[#34D399] shrink-0' : 'h-4 w-4 text-[#9A8F9E] shrink-0'
+        isOn ? 'h-4 w-4 theme-text-green shrink-0' : 'h-4 w-4 theme-text-secondary shrink-0'
       );
+    }
+
+    if (sidebarWhatsappBtn) {
+      sidebarWhatsappBtn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
     }
 
     if (sidebarWhatsappStatus) {
       sidebarWhatsappStatus.className = isOn
-        ? 'inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#34D399]'
-        : 'inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9A8F9E]';
+        ? 'inline-flex items-center gap-1.5 text-[11px] font-bold theme-text-green'
+        : 'inline-flex items-center gap-1.5 text-[11px] font-bold theme-text-secondary';
       const dot = sidebarWhatsappStatus.querySelector('span:first-child');
       const label = sidebarWhatsappStatus.querySelector('span:last-child');
       if (dot) {
-        dot.className = isOn
-          ? 'h-1.5 w-1.5 rounded-full bg-[#34D399] shadow-[0_0_6px_#34D399]'
-          : 'h-1.5 w-1.5 rounded-full bg-[#6E6373]';
+        dot.className = isOn ? 'status-dot theme-text-green' : 'status-dot theme-text-muted';
       }
       if (label) {
         label.textContent = isOn ? 'ON' : 'OFF';
@@ -353,9 +437,9 @@
 
   async function loadWhatsAppConfig() {
     try {
-      const res = await fetch('/api/whatsapp/config');
+      const { res, data } = await apiFetch('/api/whatsapp/config');
       if (res.ok) {
-        whatsappConfig = await res.json();
+        whatsappConfig = data;
         renderWhatsAppToggle();
       }
     } catch {
@@ -366,13 +450,13 @@
   async function toggleAutoWhatsapp() {
     if (!headerWhatsappToggleBtn || headerWhatsappToggleBtn.disabled) return;
     headerWhatsappToggleBtn.disabled = true;
+    if (sidebarWhatsappBtn) sidebarWhatsappBtn.disabled = true;
     try {
-      const res = await fetch('/api/whatsapp/config', {
+      const { res, data } = await apiFetch('/api/whatsapp/config', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autoSendEnabled: !whatsappConfig.autoSendEnabled })
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to update Auto-WhatsApp setting.');
       }
@@ -391,9 +475,10 @@
         );
       }
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!err.handledAuthRedirect) showToast(err.message, 'error');
     } finally {
       headerWhatsappToggleBtn.disabled = false;
+      if (sidebarWhatsappBtn) sidebarWhatsappBtn.disabled = false;
     }
   }
 
@@ -405,10 +490,9 @@
       triggerBtn.textContent = 'Merging...';
     }
     try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/build-merged-pdf`, {
+      const { res, data } = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/build-merged-pdf`, {
         method: 'POST'
       });
-      const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Unable to generate Master Merged PDF.');
       }
@@ -418,7 +502,7 @@
         'success'
       );
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!err.handledAuthRedirect) showToast(err.message, 'error');
     } finally {
       if (triggerBtn) {
         triggerBtn.disabled = false;
@@ -523,15 +607,15 @@
 
     const palette =
       variant === 'success'
-        ? 'border-[rgba(52,211,153,0.42)] bg-[rgba(18,15,21,0.95)] text-[#34D399]'
+        ? 'theme-toast-success'
         : variant === 'warning'
-          ? 'border-[rgba(251,191,36,0.42)] bg-[rgba(18,15,21,0.95)] text-[#FBBF24]'
+          ? 'theme-toast-warning'
           : variant === 'error'
-            ? 'border-[rgba(251,113,133,0.45)] bg-[rgba(18,15,21,0.95)] text-[#FDA4AF]'
-            : 'border-[rgba(197,149,188,0.38)] bg-[rgba(18,15,21,0.95)] text-[#F5F2F6]';
+            ? 'theme-toast-error'
+            : 'theme-toast-info';
 
     const toast = document.createElement('div');
-    toast.className = `toast-item flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border shadow-[0_18px_45px_rgba(0,0,0,0.6)] text-sm font-medium ${palette}`;
+    toast.className = `toast-item flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-sm font-medium ${palette}`;
     toast.setAttribute('popover', 'manual');
 
     const textSpan = document.createElement('span');
@@ -541,7 +625,7 @@
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Dismiss notification');
-    closeBtn.className = 'p-1 rounded-full hover:bg-[rgba(255,255,255,0.08)] text-current cursor-pointer shrink-0';
+    closeBtn.className = 'p-1 rounded-full hover:opacity-75 transition-opacity text-current cursor-pointer shrink-0';
     closeBtn.textContent = '✕';
 
     let dismissTimer = null;
@@ -577,8 +661,18 @@
   }
 
   // --- Navigation ---
+  const PAGE_TITLES = {
+    dashboard: 'Overview',
+    search: 'New Search',
+    vault: 'Document Vault',
+    history: 'Search History'
+  };
+
   function setActiveView(view) {
     activeView = view;
+    if (headerPageTitle) {
+      headerPageTitle.textContent = PAGE_TITLES[view] || 'Overview';
+    }
     for (const btn of navButtons) {
       const isCurrent = btn.dataset.nav === view;
       btn.setAttribute('aria-current', isCurrent ? 'page' : 'false');
@@ -655,7 +749,8 @@
     const queuedJobs = allJobs.filter((j) => j.status === 'QUEUED');
     const whatsappFeedId = activeWhatsappSendJobId || recentWhatsappFeedJobId;
     const whatsappJob = whatsappFeedId ? allJobs.find((j) => j.id === whatsappFeedId) : null;
-    const activeJob = runningJob || whatsappJob || queuedJobs[0] || null;
+    const completedFeedJob = recentCompletedJobId ? allJobs.find((j) => j.id === recentCompletedJobId) : null;
+    const activeJob = runningJob || whatsappJob || queuedJobs[0] || completedFeedJob || null;
 
     if (!activeJob) {
       liveTrackerPanel.hidden = true;
@@ -668,6 +763,11 @@
 
     const isWhatsappPostRun = Boolean(whatsappJob && activeJob === whatsappJob && activeJob.status !== 'RUNNING');
     const isWhatsappSendingNow = Boolean(isWhatsappPostRun && activeWhatsappSendJobId === activeJob.id);
+    const isCompletedFeed = Boolean(
+      !runningJob &&
+        !isWhatsappSendingNow &&
+        (activeJob.status === 'COMPLETED' || activeJob.status === 'COMPLETED_WITH_WARNINGS')
+    );
 
     liveTrackerPanel.hidden = false;
     if (isWhatsappSendingNow) {
@@ -680,12 +780,18 @@
       liveStatusPill.className = waFailed
         ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber'
         : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green';
+    } else if (isCompletedFeed) {
+      const hasWarn = activeJob.status === 'COMPLETED_WITH_WARNINGS';
+      liveStatusPill.textContent = hasWarn ? 'COMPLETED WITH WARNINGS' : 'COMPLETED';
+      liveStatusPill.className = hasWarn
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green';
     } else {
       liveStatusPill.textContent = activeJob.status;
       liveStatusPill.className =
         activeJob.status === 'RUNNING'
-          ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve'
-          : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber';
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-indigo'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber';
     }
 
     liveAddressSubtitle.textContent = `${activeJob.address}${
@@ -699,32 +805,30 @@
       liveQueueBadge.classList.add('hidden');
     }
 
-    const stepNum = Number(activeJob.currentStep) || (activeJob.status === 'RUNNING' ? 1 : 0);
+    const stepNum = isCompletedFeed
+      ? 5
+      : Number(activeJob.currentStep) || (activeJob.status === 'RUNNING' ? 1 : 0);
     liveProgressBar.value = Math.max(0, Math.min(5, stepNum));
 
     for (const card of liveStepperCards) {
       const s = Number(card.dataset.step);
       const label = card.querySelector('.step-state-label');
-      if (isWhatsappPostRun && !isWhatsappSendingNow && s <= 5) {
-        card.className =
-          'step-card rounded-2xl border border-[rgba(52,211,153,0.34)] bg-[rgba(52,211,153,0.08)] p-3.5 text-xs';
+      if ((isCompletedFeed || (isWhatsappPostRun && !isWhatsappSendingNow)) && s <= 5) {
+        card.className = 'step-card theme-step-done rounded-2xl border p-3.5 text-xs';
         label.textContent = '✓ Completed';
-        label.className = 'step-state-label text-[#34D399] font-semibold mt-1';
+        label.className = 'step-state-label theme-text-green font-semibold mt-1';
       } else if (s < stepNum) {
-        card.className =
-          'step-card rounded-2xl border border-[rgba(52,211,153,0.34)] bg-[rgba(52,211,153,0.08)] p-3.5 text-xs';
+        card.className = 'step-card theme-step-done rounded-2xl border p-3.5 text-xs';
         label.textContent = '✓ Completed';
-        label.className = 'step-state-label text-[#34D399] font-semibold mt-1';
+        label.className = 'step-state-label theme-text-green font-semibold mt-1';
       } else if (s === stepNum && (activeJob.status === 'RUNNING' || isWhatsappSendingNow)) {
-        card.className =
-          'step-card rounded-2xl border border-[rgba(197,149,188,0.48)] bg-[rgba(197,149,188,0.12)] shadow-[0_0_24px_rgba(197,149,188,0.16)] p-3.5 text-xs';
+        card.className = 'step-card theme-step-active rounded-2xl border p-3.5 text-xs';
         label.textContent = isWhatsappSendingNow ? '● Sending WhatsApp' : '● In Progress';
-        label.className = 'step-state-label text-[#E6C9E1] font-semibold mt-1';
+        label.className = 'step-state-label theme-text-accent font-semibold mt-1';
       } else {
-        card.className =
-          'step-card rounded-2xl border border-[rgba(255,255,255,0.075)] bg-[#17131B] p-3.5 text-xs';
+        card.className = 'step-card theme-step-pending rounded-2xl border p-3.5 text-xs';
         label.textContent = 'Pending';
-        label.className = 'step-state-label text-[#9A8F9E] mt-1';
+        label.className = 'step-state-label theme-text-secondary mt-1';
       }
     }
 
@@ -734,10 +838,10 @@
       const li = document.createElement('li');
       li.className = 'flex items-start justify-between gap-3';
       const msg = document.createElement('span');
-      msg.className = 'text-[#F5F2F6]';
+      msg.className = 'theme-text-primary';
       msg.textContent = entry.message;
       const time = document.createElement('span');
-      time.className = 'text-[#9A8F9E] font-mono-code tabular-nums shrink-0';
+      time.className = 'theme-text-secondary font-mono-code tabular-nums shrink-0';
       time.textContent = new Date(entry.timestamp).toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -760,42 +864,50 @@
   }
 
   // --- Status Badge Builder ---
+  function fillPillContent(el, text, withDot = true) {
+    el.replaceChildren();
+    if (withDot) {
+      const dot = document.createElement('span');
+      dot.className = 'status-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      el.append(dot);
+    }
+    el.append(document.createTextNode(text));
+    return el;
+  }
+
   function createStatusBadge(job) {
     const span = document.createElement('span');
-    span.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold';
+    span.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold';
 
     if (job.status === 'RUNNING') {
-      span.className += ' pill-mauve';
-      span.textContent = `Running (Step ${job.currentStep || 1}/5)`;
-      return span;
+      span.className += ' pill-indigo';
+      return fillPillContent(span, `Running (Step ${job.currentStep || 1}/5)`);
     }
     if (job.status === 'QUEUED') {
       span.className += ' pill-muted';
-      span.textContent = 'Queued';
-      return span;
+      return fillPillContent(span, 'Queued');
     }
     if (job.status === 'FAILED') {
       span.className += ' pill-red';
-      span.textContent = 'Failed';
-      return span;
+      return fillPillContent(span, 'Failed');
     }
     if (job.status === 'COMPLETED_WITH_WARNINGS') {
       span.className += ' pill-amber';
-      span.textContent =
+      return fillPillContent(
+        span,
         job.crossCheck?.overallStatus === 'REVIEW_NEEDED'
           ? 'Warnings · Review Needed'
-          : 'Completed w/ Warnings';
-      return span;
+          : 'Completed w/ Warnings'
+      );
     }
     if (job.crossCheck?.overallStatus === 'REVIEW_NEEDED') {
       span.className += ' pill-amber';
-      span.textContent = job.crossCheck.summaryLabel || 'MISMATCH DETECTED';
-      return span;
+      return fillPillContent(span, job.crossCheck.summaryLabel || 'MISMATCH DETECTED');
     }
 
     span.className += ' pill-green';
-    span.textContent = job.crossCheck?.summaryLabel || 'VERIFIED';
-    return span;
+    return fillPillContent(span, job.crossCheck?.summaryLabel || 'VERIFIED');
   }
 
   // --- History Table ---
@@ -859,22 +971,22 @@
       });
 
       const tdAddr = document.createElement('td');
-      tdAddr.className = 'mobile-card-title px-5 py-3.5 font-medium text-[#F5F2F6]';
+      tdAddr.className = 'mobile-card-title px-5 py-3.5 font-medium theme-text-primary';
       const addrLine = document.createElement('div');
       addrLine.textContent = job.address;
       const subLine = document.createElement('div');
-      subLine.className = 'text-xs text-[#9A8F9E] mt-0.5';
+      subLine.className = 'text-xs theme-text-secondary mt-0.5';
       subLine.textContent = job.propertyInfo?.subdivision || job.sanitizedAddress;
       tdAddr.append(addrLine, subLine);
 
       const tdFolio = document.createElement('td');
       tdFolio.className =
-        'mobile-card-meta px-4 py-3.5 text-[#F5F2F6] font-mono-code text-xs tabular-nums whitespace-nowrap';
+        'mobile-card-meta px-4 py-3.5 theme-text-primary font-mono-code text-xs tabular-nums whitespace-nowrap';
       tdFolio.setAttribute('data-label', 'Folio');
       tdFolio.textContent = job.propertyInfo?.folio || '—';
 
       const tdOwner = document.createElement('td');
-      tdOwner.className = 'mobile-card-meta px-4 py-3.5 text-[#F5F2F6] max-w-xs truncate';
+      tdOwner.className = 'mobile-card-meta px-4 py-3.5 theme-text-primary max-w-xs truncate';
       tdOwner.setAttribute('data-label', 'Owner');
       tdOwner.textContent = job.propertyInfo?.ownerName || '—';
 
@@ -884,7 +996,7 @@
       tdStatus.append(createStatusBadge(job));
 
       const tdDocs = document.createElement('td');
-      tdDocs.className = 'mobile-card-meta px-4 py-3.5 text-[#9A8F9E] tabular-nums whitespace-nowrap';
+      tdDocs.className = 'mobile-card-meta px-4 py-3.5 theme-text-secondary tabular-nums whitespace-nowrap';
       tdDocs.setAttribute('data-label', 'Docs');
       const docCount = (job.files || []).length;
       if (job.status === 'FAILED' && docCount === 0) {
@@ -898,7 +1010,7 @@
       }
 
       const tdUpdated = document.createElement('td');
-      tdUpdated.className = 'mobile-card-meta px-4 py-3.5 text-xs text-[#9A8F9E] whitespace-nowrap';
+      tdUpdated.className = 'mobile-card-meta px-4 py-3.5 text-xs theme-text-secondary whitespace-nowrap';
       tdUpdated.setAttribute('data-label', 'Updated');
       tdUpdated.textContent = formatTimeShort(job.completedAt || job.createdAt);
 
@@ -974,25 +1086,29 @@
     detailAddressHeading.textContent = job.address;
     detailFolderPath.textContent = job.folderPath || '—';
 
-    detailStatusBadge.textContent =
-      job.status === 'COMPLETED_WITH_WARNINGS' ? 'COMPLETED WITH WARNINGS' : job.status;
     detailStatusBadge.className =
       job.status === 'COMPLETED'
-        ? 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-green'
+        ? 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-green'
         : job.status === 'COMPLETED_WITH_WARNINGS'
-          ? 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-amber'
+          ? 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-amber'
           : job.status === 'FAILED'
-            ? 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-red'
-            : 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-mauve';
+            ? 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-red'
+            : 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-indigo';
+    fillPillContent(
+      detailStatusBadge,
+      job.status === 'COMPLETED_WITH_WARNINGS' ? 'COMPLETED WITH WARNINGS' : job.status
+    );
 
     if (job.crossCheck) {
       detailCrosscheckBadge.hidden = false;
       const isMatch = job.crossCheck.overallStatus === 'ALL_MATCH';
-      detailCrosscheckBadge.textContent =
-        job.crossCheck.summaryLabel || (isMatch ? 'VERIFIED' : 'MISMATCH DETECTED');
       detailCrosscheckBadge.className = isMatch
-        ? 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-green'
-        : 'inline-flex items-center px-3 py-0.5 rounded-full text-xs font-semibold pill-amber';
+        ? 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-green'
+        : 'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold pill-amber';
+      fillPillContent(
+        detailCrosscheckBadge,
+        job.crossCheck.summaryLabel || (isMatch ? 'VERIFIED' : 'MISMATCH DETECTED')
+      );
     } else {
       detailCrosscheckBadge.hidden = true;
       detailCrosscheckBadge.textContent = '';
@@ -1067,23 +1183,23 @@
         const tr = document.createElement('tr');
         const th = document.createElement('th');
         th.scope = 'row';
-        th.className = 'px-3.5 py-3 font-semibold text-[#F5F2F6] whitespace-nowrap';
+        th.className = 'px-3.5 py-3 font-semibold theme-text-primary whitespace-nowrap';
         th.textContent = c.field;
 
         const tdPa = document.createElement('td');
         tdPa.className = isMonoField
-          ? 'px-3.5 py-3 text-[#F5F2F6] font-mono-code'
-          : 'px-3.5 py-3 text-[#F5F2F6]';
+          ? 'px-3.5 py-3 theme-text-primary font-mono-code'
+          : 'px-3.5 py-3 theme-text-primary';
         tdPa.textContent = c.paValue;
 
         const tdClerk = document.createElement('td');
         tdClerk.className = isMonoField
-          ? 'px-3.5 py-3 text-[#F5F2F6] font-mono-code'
-          : 'px-3.5 py-3 text-[#F5F2F6]';
+          ? 'px-3.5 py-3 theme-text-primary font-mono-code'
+          : 'px-3.5 py-3 theme-text-primary';
         tdClerk.textContent = c.clerkValue;
         if (c.matchNote) {
           const noteEl = document.createElement('div');
-          noteEl.className = 'text-[11px] font-sans text-[#FBBF24] mt-1';
+          noteEl.className = 'text-[11px] font-sans theme-text-amber mt-1';
           noteEl.textContent = c.matchNote;
           tdClerk.append(noteEl);
         }
@@ -1095,19 +1211,22 @@
         const matched = c.status === 'MATCH';
         const isFallback = matched && c.confidence === 'ADDRESS_FALLBACK';
         pill.className = isNotListed
-          ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted'
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted'
           : isFallback
-            ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber'
+            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-amber'
             : matched
-              ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
-              : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-red';
-        pill.textContent = isNotListed
-          ? '— N/A (Not Listed)'
-          : isFallback
-            ? '✓ MATCH (NORMALIZED / FALLBACK)'
-            : matched
-              ? '✓ MATCH'
-              : '✕ MISMATCH';
+              ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
+              : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-red';
+        fillPillContent(
+          pill,
+          isNotListed
+            ? 'N/A (Not Listed)'
+            : isFallback
+              ? '✓ MATCH (NORMALIZED)'
+              : matched
+                ? '✓ Verified'
+                : '✕ Mismatch'
+        );
         tdStatus.append(pill);
 
         tr.append(th, tdPa, tdClerk, tdStatus);
@@ -1121,7 +1240,7 @@
 
     if (files.length === 0) {
       const emptyNote = document.createElement('p');
-      emptyNote.className = 'text-xs text-[#9A8F9E] col-span-full';
+      emptyNote.className = 'text-xs theme-text-secondary col-span-full';
       emptyNote.textContent =
         job.status === 'FAILED'
           ? 'Partial files from this failed run were automatically deleted. No PDFs or temporary folders remain in Downloads/Title Precision Vault.'
@@ -1148,9 +1267,9 @@
       zipCard.className = 'bento-subcard p-4 flex flex-col justify-between gap-3';
       zipCard.innerHTML = `
         <div>
-          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve">ZIP Bundle</span>
-          <p class="mt-2 text-xs font-semibold text-[#F5F2F6] break-all">${escapeText(`${job.sanitizedAddress}.zip`)}</p>
-          <p class="text-[11px] text-[#9A8F9E] mt-1 tabular-nums">${files.length} PDF(s) · ~${formatBytes(totalPdfBytes)}</p>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-indigo">ZIP Bundle</span>
+          <p class="mt-2 text-xs font-semibold theme-text-primary break-all">${escapeText(`${job.sanitizedAddress}.zip`)}</p>
+          <p class="text-[11px] theme-text-secondary mt-1 tabular-nums">${files.length} PDF(s) · ~${formatBytes(totalPdfBytes)}</p>
         </div>
       `;
       const zipActionRow = document.createElement('div');
@@ -1196,24 +1315,24 @@
     if (Number(file.pageCount) > 0) {
       const pagePill = document.createElement('span');
       pagePill.className =
-        'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve tabular-nums';
+        'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-indigo tabular-nums';
       pagePill.textContent = `${file.pageCount} page${file.pageCount === 1 ? '' : 's'}`;
       badgeRow.append(pagePill);
     }
 
     const nameEl = document.createElement('p');
-    nameEl.className = 'text-sm font-bold text-[#F5F2F6] break-all';
+    nameEl.className = 'text-sm font-bold theme-text-primary break-all';
     nameEl.textContent = file.name;
 
     const metaEl = document.createElement('p');
-    metaEl.className = 'text-xs text-[#9A8F9E] tabular-nums';
+    metaEl.className = 'text-xs theme-text-secondary tabular-nums';
     metaEl.textContent = `Detailed Report + Official Records (non-duplicated) · ${formatBytes(file.sizeBytes)}`;
 
     left.append(badgeRow, nameEl, metaEl);
 
     if (job.whatsapp?.sentAt) {
       const waSentEl = document.createElement('p');
-      waSentEl.className = 'inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] pt-0.5';
+      waSentEl.className = 'inline-flex items-center gap-1.5 text-xs font-semibold theme-text-green pt-0.5';
       const checkIcon = document.createElement('i');
       checkIcon.setAttribute('data-lucide', 'check-check');
       checkIcon.className = 'h-3.5 w-3.5 shrink-0';
@@ -1227,7 +1346,7 @@
 
     if (job.whatsapp?.status === 'FAILED' && job.whatsapp?.lastError) {
       const waErrEl = document.createElement('p');
-      waErrEl.className = 'text-xs font-medium text-[#FB7185] pt-0.5';
+      waErrEl.className = 'text-xs font-medium theme-text-red pt-0.5';
       waErrEl.textContent = `WhatsApp delivery failed: ${job.whatsapp.lastError}`;
       left.append(waErrEl);
     }
@@ -1260,12 +1379,12 @@
   function createMissingMergedPromptCard(jobId) {
     const card = document.createElement('div');
     card.className =
-      'col-span-full rounded-2xl border border-[rgba(251,191,36,0.34)] bg-[rgba(251,191,36,0.08)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+      'col-span-full theme-alert-warning rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
 
     const info = document.createElement('div');
     info.innerHTML =
-      '<p class="text-xs font-bold text-[#FBBF24]">All-in-One Merged PDF not built yet</p>' +
-      '<p class="text-xs text-[#FDE68A] mt-0.5">Combine this property package into one Master Merged PDF without re-scraping.</p>';
+      '<p class="text-xs font-bold theme-text-amber">All-in-One Merged PDF not built yet</p>' +
+      '<p class="text-xs theme-alert-warning-text mt-0.5">Combine this property package into one Master Merged PDF without re-scraping.</p>';
 
     const buildBtn = document.createElement('button');
     buildBtn.type = 'button';
@@ -1285,18 +1404,18 @@
     const badge = document.createElement('span');
     badge.className =
       file.type === 'official_record'
-        ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
         : file.type === 'detailed_report'
-          ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve'
-          : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted';
-    badge.textContent = fileTypeLabel(file.type);
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-indigo'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted';
+    fillPillContent(badge, fileTypeLabel(file.type));
 
     const nameEl = document.createElement('p');
-    nameEl.className = 'mt-2 text-xs font-semibold text-[#F5F2F6] break-all';
+    nameEl.className = 'mt-2 text-xs font-semibold theme-text-primary break-all';
     nameEl.textContent = file.name;
 
     const sizeEl = document.createElement('p');
-    sizeEl.className = 'text-[11px] text-[#9A8F9E] mt-1 tabular-nums';
+    sizeEl.className = 'text-[11px] theme-text-secondary mt-1 tabular-nums';
     sizeEl.textContent = formatBytes(file.sizeBytes);
 
     top.append(badge, nameEl, sizeEl);
@@ -1362,19 +1481,19 @@
       const tr = document.createElement('tr');
 
       const tdDoc = document.createElement('td');
-      tdDoc.className = 'mobile-card-title px-5 py-3.5 font-medium text-[#F5F2F6]';
+      tdDoc.className = 'mobile-card-title px-5 py-3.5 font-medium theme-text-primary';
       const docTitle = document.createElement('div');
       docTitle.textContent = file.name;
       tdDoc.append(docTitle);
       if (file.type === 'master_merged' && job.whatsapp?.sentAt) {
         const waBadge = document.createElement('div');
-        waBadge.className = 'text-[11px] font-medium text-[#34D399] mt-0.5';
+        waBadge.className = 'text-[11px] font-medium theme-text-green mt-0.5';
         waBadge.textContent = `Sent on WhatsApp • ${formatTimeShort(job.whatsapp.sentAt)}`;
         tdDoc.append(waBadge);
       }
 
       const tdAddr = document.createElement('td');
-      tdAddr.className = 'mobile-card-meta px-4 py-3.5 text-[#F5F2F6]';
+      tdAddr.className = 'mobile-card-meta px-4 py-3.5 theme-text-primary';
       tdAddr.setAttribute('data-label', 'Address');
       tdAddr.textContent = job.address;
 
@@ -1384,19 +1503,21 @@
       const typePill = document.createElement('span');
       typePill.className =
         file.type === 'master_merged'
-          ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-green'
           : file.type === 'detailed_report' || file.type === 'official_record'
-            ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-mauve'
-            : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted';
-      typePill.textContent =
+            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-indigo'
+            : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-muted';
+      fillPillContent(
+        typePill,
         file.type === 'master_merged' && Number(file.pageCount) > 0
           ? `${fileTypeLabel(file.type)} (${file.pageCount}p)`
-          : fileTypeLabel(file.type);
+          : fileTypeLabel(file.type)
+      );
       tdType.append(typePill);
 
       const tdSize = document.createElement('td');
       tdSize.className =
-        'mobile-card-meta px-4 py-3.5 text-xs text-[#9A8F9E] font-mono-code tabular-nums whitespace-nowrap';
+        'mobile-card-meta px-4 py-3.5 text-xs theme-text-secondary font-mono-code tabular-nums whitespace-nowrap';
       tdSize.setAttribute('data-label', 'Size');
       tdSize.textContent = formatBytes(file.sizeBytes);
 
@@ -1467,12 +1588,11 @@
 
   // --- Form & Action Handlers ---
   async function enqueueAddresses(addresses) {
-    const res = await fetch('/api/jobs', {
+    const { res, data } = await apiFetch('/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ addresses })
     });
-    const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Unable to enqueue search.');
     }
@@ -1565,7 +1685,7 @@
         const active = b === pill;
         b.setAttribute('aria-pressed', String(active));
         b.className = active
-          ? 'filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-mauve-tint cursor-pointer'
+          ? 'filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-accent-tint cursor-pointer'
           : 'filter-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer';
       }
       renderHistoryTable();
@@ -1579,7 +1699,7 @@
         const active = b === pill;
         b.setAttribute('aria-pressed', String(active));
         b.className = active
-          ? 'vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-mauve-tint cursor-pointer'
+          ? 'vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-accent-tint cursor-pointer'
           : 'vault-type-pill px-3 py-1.5 rounded-full text-xs font-semibold btn-glass-outline cursor-pointer';
       }
       renderVault();
@@ -1596,25 +1716,23 @@
   detailOpenFolderBtn.addEventListener('click', async () => {
     if (!selectedJobId) return;
     try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/open-folder`, { method: 'POST' });
-      const data = await res.json();
+      const { res, data } = await apiFetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/open-folder`, { method: 'POST' });
       if (!res.ok) throw new Error(data.error || 'Could not open folder.');
       showToast(`Opened folder: ${data.folderPath}`, 'success');
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!err.handledAuthRedirect) showToast(err.message, 'error');
     }
   });
 
   detailRerunBtn.addEventListener('click', async () => {
     if (!selectedJobId) return;
     try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/rerun`, { method: 'POST' });
-      const data = await res.json();
+      const { res, data } = await apiFetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/rerun`, { method: 'POST' });
       if (!res.ok) throw new Error(data.error || 'Unable to re-run job.');
       await refreshJobsList();
       showToast(`Re-queued "${data.job.address}" to refresh documents.`, 'info');
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!err.handledAuthRedirect) showToast(err.message, 'error');
     }
   });
 
@@ -1638,17 +1756,16 @@
 
     const deleteFiles = deleteLocalFilesChk.checked;
     try {
-      const res = await fetch(
+      const { res, data } = await apiFetch(
         `/api/jobs/${encodeURIComponent(targetId)}?deleteFiles=${deleteFiles ? '1' : '0'}`,
         { method: 'DELETE' }
       );
-      const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Delete failed.');
       if (selectedJobId === targetId) selectedJobId = null;
       await refreshJobsList();
       showToast(`Deleted "${data.deleted?.address || 'record'}".`, 'info');
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!err.handledAuthRedirect) showToast(err.message, 'error');
     }
   });
 
@@ -1657,9 +1774,8 @@
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {
-        const res = await fetch('/api/sync-downloads', { method: 'POST' });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Sync failed.');
+        const { res, data } = await apiFetch('/api/sync-downloads', { method: 'POST' });
+        if (!res.ok) throw new Error(data.message || data.error || 'Sync failed.');
         applyServerSnapshot(data);
         showToast(
           data.syncedCount > 0
@@ -1668,7 +1784,7 @@
           'success'
         );
       } catch (err) {
-        showToast(err.message, 'error');
+        if (!err.handledAuthRedirect) showToast(err.message, 'error');
       } finally {
         btn.disabled = false;
       }
@@ -1684,9 +1800,6 @@
       count > 0
         ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold pill-red tabular-nums'
         : 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold pill-muted tabular-nums';
-    if (headerErrorDot) {
-      headerErrorDot.hidden = count === 0;
-    }
     if (mobileDockErrorCount) {
       mobileDockErrorCount.textContent = count > 99 ? '99+' : String(count);
       mobileDockErrorCount.hidden = count === 0;
@@ -1695,9 +1808,8 @@
 
   async function refreshErrorCount() {
     try {
-      const res = await fetch('/api/errors?resolved=false');
+      const { res, data } = await apiFetch('/api/errors?resolved=false');
       if (res.ok) {
-        const data = await res.json();
         updateErrorBadge(data.summary);
       }
     } catch {
@@ -1726,16 +1838,65 @@
   if (popoutErrorsBtn) {
     popoutErrorsBtn.addEventListener('click', openErrorMonitorWindow);
   }
-  if (headerPopoutErrorsBtn) {
-    headerPopoutErrorsBtn.addEventListener('click', openErrorMonitorWindow);
-  }
   if (headerWhatsappToggleBtn) {
     headerWhatsappToggleBtn.addEventListener('click', toggleAutoWhatsapp);
   }
+  if (sidebarWhatsappBtn) {
+    sidebarWhatsappBtn.addEventListener('click', toggleAutoWhatsapp);
+  }
 
-  function applyServerSnapshot(payload) {
+  function markRecentCompleted(jobId) {
+    if (!jobId) return;
+    recentCompletedJobId = jobId;
+    clearTimeout(recentCompletedFeedTimer);
+    recentCompletedFeedTimer = setTimeout(() => {
+      if (recentCompletedJobId === jobId) {
+        recentCompletedJobId = null;
+        renderLiveTracker();
+      }
+    }, 9000);
+  }
+
+  function syncActiveJobPolling() {
+    const hasActive = Boolean(
+      activeWhatsappSendJobId ||
+        allJobs.some((j) => j.status === 'RUNNING' || j.status === 'QUEUED')
+    );
+
+    if (hasActive && !activeJobPollTimer) {
+      activeJobPollTimer = setInterval(() => {
+        refreshJobsList();
+      }, 2500);
+    } else if (!hasActive && activeJobPollTimer) {
+      clearInterval(activeJobPollTimer);
+      activeJobPollTimer = null;
+    }
+  }
+
+  function applyServerSnapshot(payload, { viaPoll = false } = {}) {
     if (!payload) return;
-    if (Array.isArray(payload.jobs)) allJobs = payload.jobs;
+    if (Array.isArray(payload.jobs)) {
+      allJobs = payload.jobs;
+
+      if (viaPoll) {
+        for (const trackedId of Array.from(activePollTrackIds)) {
+          const match = allJobs.find((j) => j.id === trackedId);
+          if (match && match.status !== 'RUNNING' && match.status !== 'QUEUED') {
+            activePollTrackIds.delete(trackedId);
+            selectedJobId = match.id;
+            if (match.status === 'COMPLETED' || match.status === 'COMPLETED_WITH_WARNINGS') {
+              markRecentCompleted(match.id);
+            }
+          }
+        }
+      }
+
+      for (const j of allJobs) {
+        if (j.status === 'RUNNING' || j.status === 'QUEUED') {
+          activePollTrackIds.add(j.id);
+        }
+      }
+    }
     if (payload.kpis) currentKpis = payload.kpis;
     if (payload.errorSummary) updateErrorBadge(payload.errorSummary);
     if (payload.summary && typeof payload.summary.totalUnresolved === 'number') {
@@ -1759,13 +1920,17 @@
     renderHistoryTable();
     renderDetailPanel();
     if (activeView === 'vault') renderVault();
+    syncActiveJobPolling();
   }
 
   async function refreshJobsList() {
-    const res = await fetch('/api/jobs');
-    if (res.ok) {
-      const data = await res.json();
-      applyServerSnapshot(data);
+    try {
+      const { res, data } = await apiFetch('/api/jobs');
+      if (res.ok) {
+        applyServerSnapshot(data, { viaPoll: true });
+      }
+    } catch {
+      // Redirected cleanly if session or access expired.
     }
   }
 
@@ -1776,6 +1941,15 @@
     }
 
     const es = new EventSource('/api/events');
+    let lastAuthCheckMs = 0;
+
+    es.onerror = () => {
+      const now = Date.now();
+      if (now - lastAuthCheckMs < 3000) return;
+      lastAuthCheckMs = now;
+      window.VaultSession?.requireSession();
+      refreshJobsList();
+    };
 
     es.addEventListener('snapshot', (evt) => {
       applyServerSnapshot(JSON.parse(evt.data));
@@ -1789,7 +1963,11 @@
 
     es.addEventListener('job:completed', (evt) => {
       const payload = JSON.parse(evt.data);
-      if (payload.job?.id) selectedJobId = payload.job.id;
+      if (payload.job?.id) {
+        selectedJobId = payload.job.id;
+        activePollTrackIds.delete(payload.job.id);
+        markRecentCompleted(payload.job.id);
+      }
       if (payload.whatsappSendingJobId) {
         activeWhatsappSendJobId = payload.whatsappSendingJobId;
         clearTimeout(recentWhatsappFeedTimer);
@@ -1866,8 +2044,18 @@
     });
   }
 
-  refreshIcons();
-  refreshErrorCount();
-  loadWhatsAppConfig();
-  connectEvents();
+  async function initDashboard() {
+    refreshIcons();
+    const session = await window.VaultSession?.requireSession();
+    if (!session) return;
+
+    applySessionRoleAndLicense(session);
+    refreshErrorCount();
+    loadWhatsAppConfig();
+    connectEvents();
+    await refreshJobsList();
+    refreshIcons();
+  }
+
+  initDashboard();
 })();

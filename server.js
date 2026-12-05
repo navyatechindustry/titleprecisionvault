@@ -16,6 +16,10 @@ const historyStore = require('./services/historyStore');
 const errorStore = require('./services/errorStore');
 const settingsStore = require('./services/settingsStore');
 const whatsappService = require('./services/whatsappService');
+const db = require('./services/db');
+const requireAccess = require('./middleware/requireAccess');
+const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
 const {
   DOWNLOADS_ROOT,
   ensureVaultRoot,
@@ -34,7 +38,11 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 app.use(express.json({ limit: '1mb' }));
+app.get('/activate.html', (_req, res) => res.redirect('/auth.html'));
 app.use(express.static(PUBLIC_DIR));
+
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
 
 // --- Sequential In-Memory FIFO Queue (RAM Protection: 1 Brave browser at a time) ---
 const fifoQueue = [];
@@ -43,16 +51,67 @@ let queueDraining = false;
 const inFlightWhatsappJobs = new Set();
 const inFlightErrorWhatsappAlerts = new Set();
 
-// --- SSE Connected Dashboard Clients ---
+// --- SSE Connected Dashboard Clients ({ res, sessionTokenHash, accessKeyId, role }) ---
 const sseClients = new Set();
 
-function broadcastEvent(eventName, payload) {
-  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const res of sseClients) {
-    if (!res.writableEnded) {
-      res.write(frame);
+function writeSseFrame(res, eventName, payload) {
+  if (!res || res.writableEnded) return;
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+}
+
+function broadcastSse(eventName, payload) {
+  for (const client of sseClients) {
+    if (client.res.writableEnded) continue;
+    writeSseFrame(client.res, eventName, payload);
+  }
+}
+
+function closeSseByAccessKey(accessKeyId) {
+  if (!accessKeyId) return;
+  for (const client of Array.from(sseClients)) {
+    if (client.accessKeyId === accessKeyId) {
+      sseClients.delete(client);
+      try {
+        client.res.end();
+      } catch {
+        // Ignore closed stream errors.
+      }
     }
   }
+}
+
+function closeSseBySessionToken(rawToken) {
+  if (!rawToken) return;
+  const crypto = require('crypto');
+  const hash = crypto.createHash('sha256').update(String(rawToken), 'utf8').digest('hex');
+  for (const client of Array.from(sseClients)) {
+    if (client.sessionTokenHash === hash) {
+      sseClients.delete(client);
+      try {
+        client.res.end();
+      } catch {
+        // Ignore closed stream errors.
+      }
+    }
+  }
+}
+
+app.locals.onAccessKeyRevoked = closeSseByAccessKey;
+app.locals.onSessionLoggedOut = closeSseBySessionToken;
+
+function broadcastJobsEvent(eventName, extra = {}) {
+  broadcastSse(eventName, {
+    ...extra,
+    ...historyStore.listJobs(),
+    errorSummary: errorStore.listErrors().summary
+  });
+}
+
+function broadcastErrorsEvent(eventName, extra = {}) {
+  broadcastSse(eventName, {
+    ...extra,
+    ...errorStore.listErrors()
+  });
 }
 
 function enqueueJobId(id) {
@@ -76,7 +135,7 @@ async function drainQueue() {
 
       activeJobId = nextId;
       const runningJob = await historyStore.markJobRunning(nextId);
-      broadcastEvent('job:started', { job: runningJob, ...historyStore.listJobs() });
+      broadcastJobsEvent('job:started', { job: runningJob });
 
       let completedJob = null;
       let willAutoSendWhatsapp = false;
@@ -86,16 +145,17 @@ async function drainQueue() {
         const result = await runFullPropertyPipeline(job.address, {
           jobId: nextId,
           onProgress: (step, message) => {
-            historyStore.appendJobProgress(nextId, step, message).then((updated) => {
-              if (updated) {
-                broadcastEvent('job:progress', {
-                  job: updated,
-                  step,
-                  message,
-                  ...historyStore.listJobs()
-                });
-              }
-            });
+            const progressRes = historyStore.recordJobProgressSync(nextId, step, message);
+            if (progressRes?.job) {
+              broadcastJobsEvent('job:progress', {
+                job: progressRes.job,
+                step,
+                message
+              });
+              historyStore.scheduleProgressFlush(nextId, progressRes.stepChanged).catch((err) => {
+                console.error(`[queue] Progress DB sync warning for ${nextId}:`, err.message);
+              });
+            }
           }
         });
 
@@ -117,10 +177,7 @@ async function drainQueue() {
               screenshotFile: warn.screenshotFile || null,
               partialData: warn.partialData || {}
             });
-            broadcastEvent('error:created', {
-              error: savedError,
-              ...errorStore.listErrors()
-            });
+            broadcastErrorsEvent('error:created', { error: savedError });
           }
         } else {
           autoResolvedCount = await errorStore.resolveErrorsByAddress(completedJob.sanitizedAddress);
@@ -144,15 +201,13 @@ async function drainQueue() {
             )) || completedJob;
         }
 
-        broadcastEvent('job:completed', {
+        broadcastJobsEvent('job:completed', {
           job: completedJob,
-          whatsappSendingJobId: willAutoSendWhatsapp ? nextId : null,
-          ...historyStore.listJobs(),
-          errorSummary: errorStore.listErrors().summary
+          whatsappSendingJobId: willAutoSendWhatsapp ? nextId : null
         });
 
         if (warnings.length === 0 && autoResolvedCount > 0) {
-          broadcastEvent('error:updated', errorStore.listErrors());
+          broadcastErrorsEvent('error:updated');
         }
       } catch (err) {
         console.error(`[queue] Job ${nextId} ("${job.address}") failed:`, err.message);
@@ -173,16 +228,11 @@ async function drainQueue() {
           cleanedUpOnFailure: diag.cleanedUpOnFailure !== false
         });
         let failedJob = await historyStore.failJob(nextId, err.message, diag.failedStep);
-        broadcastEvent('job:failed', {
+        broadcastJobsEvent('job:failed', {
           job: failedJob,
-          error: savedError,
-          ...historyStore.listJobs(),
-          errorSummary: errorStore.listErrors().summary
+          error: savedError
         });
-        broadcastEvent('error:created', {
-          error: savedError,
-          ...errorStore.listErrors()
-        });
+        broadcastErrorsEvent('error:created', { error: savedError });
 
         // Queue-safe inner try/catch: WhatsApp alert failure never crashes server or blocks next job.
         if (whatsappService.isWhatsAppConfigured() && settingsStore.getWhatsAppAutoSend()) {
@@ -194,10 +244,7 @@ async function drainQueue() {
                 failedJob?.currentStep || 1,
                 'Admin alerted on WhatsApp about this failure.'
               )) || failedJob;
-            broadcastEvent('job:updated', {
-              job: failedJob,
-              ...historyStore.listJobs()
-            });
+            broadcastJobsEvent('job:updated', { job: failedJob });
           } catch (waErr) {
             await historyStore
               .appendJobProgress(
@@ -206,10 +253,8 @@ async function drainQueue() {
                 `WhatsApp admin error alert failed: ${waErr.message}`
               )
               .catch(() => {});
-            broadcastEvent('job:updated', {
-              job: historyStore.getJob(nextId) || failedJob,
-              ...historyStore.listJobs()
-            });
+            const refreshedFail = historyStore.getJob(nextId) || failedJob;
+            broadcastJobsEvent('job:updated', { job: refreshedFail });
           }
         }
       }
@@ -224,22 +269,20 @@ async function drainQueue() {
         if (completedJob && willAutoSendWhatsapp && autoSendMergedTarget) {
           const recipientDisplay = whatsappService.getFormattedRecipient();
           inFlightWhatsappJobs.add(nextId);
-          broadcastEvent('whatsapp:sending', {
+          broadcastJobsEvent('whatsapp:sending', {
             jobId: nextId,
             job: completedJob,
-            recipient: recipientDisplay,
-            ...historyStore.listJobs()
+            recipient: recipientDisplay
           });
 
           try {
             const delivery = await deliverJobMergedPdfOnWhatsapp(completedJob, autoSendMergedTarget);
             await historyStore.appendJobProgress(nextId, 5, 'Merged PDF delivered on WhatsApp');
             const updatedJob = await historyStore.recordJobWhatsappSuccess(nextId, delivery);
-            broadcastEvent('whatsapp:sent', {
+            broadcastJobsEvent('whatsapp:sent', {
               jobId: nextId,
               job: updatedJob,
-              delivery,
-              ...historyStore.listJobs()
+              delivery
             });
           } catch (waErr) {
             console.error(`[whatsapp] Auto-send failed for job ${nextId}:`, waErr.message);
@@ -253,11 +296,10 @@ async function drainQueue() {
               waErr.message,
               recipientDisplay
             );
-            broadcastEvent('whatsapp:failed', {
+            broadcastJobsEvent('whatsapp:failed', {
               jobId: nextId,
               job: updatedJob,
-              error: waErr.message,
-              ...historyStore.listJobs()
+              error: waErr.message
             });
           } finally {
             inFlightWhatsappJobs.delete(nextId);
@@ -448,18 +490,18 @@ async function deliverErrorAlertOnWhatsapp(errEntry, fallbackJob = null) {
       cleanedUpOnFailure: errEntry.cleanedUpOnFailure !== false
     });
     const updatedError = await errorStore.recordErrorWhatsappSuccess(errEntry.id, delivery);
-    broadcastEvent('error:updated', errorStore.listErrors());
+    broadcastErrorsEvent('error:updated', { error: updatedError });
     return { success: true, delivery, errorRecord: updatedError };
-  } catch (waErr) {
-    console.error(`[whatsapp] Error alert failed for ${errEntry.id}:`, waErr.message);
+  } catch (err) {
+    console.error(`[whatsapp] Error alert failed for ${errEntry.id}:`, err.message);
     const updatedError = await errorStore.recordErrorWhatsappFailure(
       errEntry.id,
-      waErr.message,
+      err.message,
       recipientDisplay
     );
-    broadcastEvent('error:updated', errorStore.listErrors());
-    waErr.updatedError = updatedError;
-    throw waErr;
+    broadcastErrorsEvent('error:updated', { error: updatedError });
+    err.updatedError = updatedError;
+    throw err;
   }
 }
 
@@ -468,20 +510,36 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, activeJobId, queuedCount: fifoQueue.length });
 });
 
-app.get('/api/events', (req, res) => {
+app.get('/api/events', requireAccess, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
-  sseClients.add(res);
-  res.write(
-    `event: snapshot\ndata: ${JSON.stringify({
-      ...historyStore.listJobs(),
-      errorSummary: errorStore.listErrors().summary,
-      whatsappConfig: whatsappService.getPublicWhatsAppConfig(settingsStore.getWhatsAppAutoSend())
-    })}\n\n`
-  );
+  if (!activeJobId && fifoQueue.length === 0) {
+    try {
+      await historyStore.syncJobsFromDb();
+    } catch (err) {
+      console.error('[GET /api/events] Turso sync fallback to memory:', err.message);
+    }
+  }
+
+  if (res.writableEnded || req.destroyed) return;
+
+  const clientEntry = {
+    res,
+    sessionTokenHash: req.session.token_hash,
+    accessKeyId: req.session.access_key_id || null,
+    role: req.session.role
+  };
+  sseClients.add(clientEntry);
+
+  writeSseFrame(res, 'snapshot', {
+    ...historyStore.listJobs(),
+    errorSummary: errorStore.listErrors().summary,
+    whatsappConfig: whatsappService.getPublicWhatsAppConfig(settingsStore.getWhatsAppAutoSend())
+  });
 
   const heartbeat = setInterval(() => {
     if (!res.writableEnded) {
@@ -491,30 +549,42 @@ app.get('/api/events', (req, res) => {
 
   req.on('close', () => {
     clearInterval(heartbeat);
-    sseClients.delete(res);
+    sseClients.delete(clientEntry);
   });
 });
 
-app.get('/api/jobs', (req, res) => {
+app.get('/api/jobs', requireAccess, async (req, res) => {
+  try {
+    if (!activeJobId && fifoQueue.length === 0) {
+      await historyStore.syncJobsFromDb();
+    }
+  } catch (err) {
+    console.error('[GET /api/jobs] Turso read error (serving cached jobs):', err.message);
+  }
+
   const q = typeof req.query?.q === 'string' ? req.query.q : '';
   const status = typeof req.query?.status === 'string' ? req.query.status : '';
-  res.json(historyStore.listJobs({ q, status }));
+  return res.json(historyStore.listJobs({ q, status }));
 });
 
-app.get('/api/jobs/:id', (req, res) => {
+app.get('/api/jobs/:id', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
 
-  const job = historyStore.getJob(req.params.id);
-  if (!job) {
-    return res.status(404).json({ error: 'Search job not found.' });
+  try {
+    const job = await historyStore.getJobAsync(req.params.id);
+    if (!job) {
+      return res.status(404).json({ error: 'Search job not found.' });
+    }
+    return res.json({ job });
+  } catch (err) {
+    console.error('[GET /api/jobs/:id] Database lookup failed:', err.message);
+    return res.status(500).json({ error: 'Failed to retrieve job record from database.' });
   }
-
-  return res.json({ job });
 });
 
-app.post('/api/jobs', async (req, res) => {
+async function handleEnqueueJobs(req, res) {
   let rawAddresses = [];
 
   if (Array.isArray(req.body?.addresses)) {
@@ -557,10 +627,9 @@ app.post('/api/jobs', async (req, res) => {
       enqueueJobId(job.id);
     }
 
-    broadcastEvent('job:queued', {
-      jobs: createdJobs,
-      ...historyStore.listJobs()
-    });
+    if (createdJobs[0]) {
+      broadcastJobsEvent('job:queued', { jobs: createdJobs });
+    }
 
     return res.status(202).json({
       success: true,
@@ -575,9 +644,12 @@ app.post('/api/jobs', async (req, res) => {
       error: err.message || 'Failed to enqueue property search job.'
     });
   }
-});
+}
 
-app.post('/api/jobs/:id/rerun', async (req, res) => {
+app.post('/api/jobs', requireAccess, handleEnqueueJobs);
+app.post('/api/search', requireAccess, handleEnqueueJobs);
+
+app.post('/api/jobs/:id/rerun', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
@@ -598,12 +670,12 @@ app.post('/api/jobs/:id/rerun', async (req, res) => {
 
   const updated = await historyStore.resetJobForRerun(existing.id);
   enqueueJobId(updated.id);
-  broadcastEvent('job:queued', { jobs: [updated], ...historyStore.listJobs() });
+  broadcastJobsEvent('job:queued', { jobs: [updated] });
 
   return res.status(202).json({ success: true, job: updated });
 });
 
-app.post('/api/jobs/:id/build-merged-pdf', async (req, res) => {
+app.post('/api/jobs/:id/build-merged-pdf', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
@@ -685,10 +757,7 @@ app.post('/api/jobs/:id/build-merged-pdf', async (req, res) => {
     };
 
     const updatedJob = await historyStore.setJobMergedPdf(job.id, committedMeta);
-    broadcastEvent('job:updated', {
-      job: updatedJob,
-      ...historyStore.listJobs()
-    });
+    broadcastForJob('job:updated', updatedJob || job, { job: updatedJob });
 
     return res.json({
       success: true,
@@ -706,11 +775,11 @@ app.post('/api/jobs/:id/build-merged-pdf', async (req, res) => {
 });
 
 // --- WhatsApp Cloud API Routes ---
-app.get('/api/whatsapp/config', (_req, res) => {
+app.get('/api/whatsapp/config', requireAccess, (_req, res) => {
   res.json(whatsappService.getPublicWhatsAppConfig(settingsStore.getWhatsAppAutoSend()));
 });
 
-app.patch('/api/whatsapp/config', async (req, res) => {
+app.patch('/api/whatsapp/config', requireAccess, async (req, res) => {
   try {
     const current = settingsStore.getWhatsAppAutoSend();
     let nextValue;
@@ -723,9 +792,9 @@ app.patch('/api/whatsapp/config', async (req, res) => {
       nextValue = !current;
     }
 
-    const saved = await settingsStore.setWhatsAppAutoSend(nextValue);
-    const configPayload = whatsappService.getPublicWhatsAppConfig(saved);
-    broadcastEvent('whatsapp:config', { whatsappConfig: configPayload });
+    await settingsStore.setWhatsAppAutoSend(nextValue);
+    const configPayload = whatsappService.getPublicWhatsAppConfig(nextValue);
+    broadcastSse('whatsapp:config', { whatsappConfig: configPayload });
     return res.json({ success: true, ...configPayload });
   } catch (err) {
     console.error('[PATCH /api/whatsapp/config]', err);
@@ -733,7 +802,7 @@ app.patch('/api/whatsapp/config', async (req, res) => {
   }
 });
 
-app.post('/api/jobs/:id/whatsapp', async (req, res) => {
+app.post('/api/jobs/:id/whatsapp', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ success: false, error: 'Invalid job ID format.' });
   }
@@ -770,11 +839,10 @@ app.post('/api/jobs/:id/whatsapp', async (req, res) => {
   try {
     const delivery = await deliverJobMergedPdfOnWhatsapp(job, resolvedMerged);
     const updatedJob = await historyStore.recordJobWhatsappSuccess(job.id, delivery);
-    broadcastEvent('whatsapp:sent', {
+    broadcastJobsEvent('whatsapp:sent', {
       jobId: job.id,
       job: updatedJob,
-      delivery,
-      ...historyStore.listJobs()
+      delivery
     });
 
     return res.json({
@@ -793,11 +861,10 @@ app.post('/api/jobs/:id/whatsapp', async (req, res) => {
       err.message,
       recipientDisplay
     );
-    broadcastEvent('whatsapp:failed', {
+    broadcastJobsEvent('whatsapp:failed', {
       jobId: job.id,
       job: updatedJob,
-      error: err.message,
-      ...historyStore.listJobs()
+      error: err.message
     });
 
     const statusCode = Number(err.statusCode) || 502;
@@ -813,7 +880,7 @@ app.post('/api/jobs/:id/whatsapp', async (req, res) => {
   }
 });
 
-app.delete('/api/jobs/:id', async (req, res) => {
+app.delete('/api/jobs/:id', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
@@ -834,12 +901,12 @@ app.delete('/api/jobs/:id', async (req, res) => {
 
   const deleteFiles = req.query?.deleteFiles === '1' || req.body?.deleteFiles === true;
   const removed = await historyStore.deleteJob(existing.id, { deleteFiles });
-  broadcastEvent('job:deleted', { id: existing.id, ...historyStore.listJobs() });
+  broadcastJobsEvent('job:deleted', { id: existing.id });
 
   return res.json({ success: true, deleted: removed });
 });
 
-app.get('/api/jobs/:id/files/:filename', (req, res) => {
+function handleJobFileDownload(req, res) {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
@@ -859,9 +926,12 @@ app.get('/api/jobs/:id/files/:filename', (req, res) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${dispositionType}; filename="${safeHeaderName}"`);
   return res.sendFile(resolved.fullPath);
-});
+}
 
-app.get('/api/jobs/:id/zip', (req, res) => {
+app.get('/api/jobs/:id/files/:filename', requireAccess, handleJobFileDownload);
+app.get('/api/files/:id/:filename', requireAccess, handleJobFileDownload);
+
+app.get('/api/jobs/:id/zip', requireAccess, (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
@@ -917,14 +987,18 @@ app.get('/api/jobs/:id/zip', (req, res) => {
   archive.finalize();
 });
 
-app.post('/api/jobs/:id/open-folder', (req, res) => {
+app.post('/api/jobs/:id/open-folder', requireAccess, (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid job ID format.' });
   }
 
   const job = historyStore.getJob(req.params.id);
+  if (!job) {
+    return res.status(404).json({ error: 'Search job not found.' });
+  }
+
   const resolvedFolder = resolveExistingPropertyFolder(job);
-  if (!job || !resolvedFolder) {
+  if (!resolvedFolder) {
     return res.status(404).json({
       error: 'Property folder in Downloads/Title Precision Vault does not exist on disk yet.'
     });
@@ -946,11 +1020,11 @@ app.post('/api/jobs/:id/open-folder', (req, res) => {
   }
 });
 
-app.post('/api/sync-downloads', async (_req, res) => {
+app.post('/api/sync-downloads', requireAccess, async (_req, res) => {
   try {
     const syncResult = await historyStore.syncExistingDownloads();
     const listData = historyStore.listJobs();
-    broadcastEvent('history:synced', { ...syncResult, ...listData });
+    broadcastJobsEvent('history:synced', syncResult);
     return res.json({ success: true, ...syncResult, ...listData });
   } catch (err) {
     console.error('[POST /api/sync-downloads]', err);
@@ -958,12 +1032,13 @@ app.post('/api/sync-downloads', async (_req, res) => {
   }
 });
 
-app.post('/api/jobs/refresh-verification', async (req, res) => {
+app.post('/api/jobs/refresh-verification', requireAccess, async (req, res) => {
   try {
-    const targetJobId = typeof req.body?.jobId === 'string' && isValidJobId(req.body.jobId) ? req.body.jobId.trim() : null;
+    const targetJobId =
+      typeof req.body?.jobId === 'string' && isValidJobId(req.body.jobId) ? req.body.jobId.trim() : null;
     const result = await historyStore.refreshSavedVerifications(targetJobId);
     const listData = historyStore.listJobs();
-    broadcastEvent('history:synced', { ...result, ...listData });
+    broadcastJobsEvent('history:synced', result);
     return res.json({ success: true, ...result, ...listData });
   } catch (err) {
     console.error('[POST /api/jobs/refresh-verification]', err);
@@ -971,33 +1046,60 @@ app.post('/api/jobs/refresh-verification', async (req, res) => {
   }
 });
 
-app.get('/api/vault', (req, res) => {
+app.get('/api/vault', requireAccess, async (req, res) => {
+  try {
+    if (!activeJobId && fifoQueue.length === 0) {
+      await historyStore.syncJobsFromDb();
+    }
+  } catch (err) {
+    console.error('[GET /api/vault] Turso read error (serving cached vault):', err.message);
+  }
   const q = typeof req.query?.q === 'string' ? req.query.q : '';
-  res.json({ documents: historyStore.listVaultDocuments(q) });
+  return res.json({
+    documents: historyStore.listVaultDocuments(q)
+  });
 });
 
 // --- Error Diagnostics Routes ---
-app.get('/api/errors', (req, res) => {
+app.get('/api/errors', requireAccess, (req, res) => {
   const address = typeof req.query?.address === 'string' ? req.query.address : '';
   const category = typeof req.query?.category === 'string' ? req.query.category : '';
   const step = typeof req.query?.step === 'string' ? req.query.step : '';
   const resolved = typeof req.query?.resolved === 'string' ? req.query.resolved : '';
-  res.json(errorStore.listErrors({ address, category, step, resolved }));
+  res.json(
+    errorStore.listErrors({
+      address,
+      category,
+      step,
+      resolved
+    })
+  );
 });
 
-app.get('/api/errors/grouped', (req, res) => {
+app.get('/api/errors/grouped', requireAccess, (req, res) => {
   const address = typeof req.query?.address === 'string' ? req.query.address : '';
   const category = typeof req.query?.category === 'string' ? req.query.category : '';
   const step = typeof req.query?.step === 'string' ? req.query.step : '';
   const resolved = typeof req.query?.resolved === 'string' ? req.query.resolved : '';
-  res.json(errorStore.getGroupedErrors({ address, category, step, resolved }));
+  res.json(
+    errorStore.getGroupedErrors({
+      address,
+      category,
+      step,
+      resolved
+    })
+  );
 });
 
-app.get('/api/errors/screenshots/:filename', (req, res) => {
+app.get('/api/errors/screenshots/:filename', requireAccess, (req, res) => {
   const rawName = typeof req.params?.filename === 'string' ? req.params.filename.trim() : '';
   const baseName = path.basename(rawName);
   if (!baseName || baseName !== rawName || !baseName.toLowerCase().endsWith('.png')) {
     return res.status(400).json({ error: 'Invalid screenshot filename.' });
+  }
+
+  if (!errorStore.hasScreenshotFile(baseName)) {
+    return res.status(404).json({ error: 'Failure screenshot not found.' });
   }
 
   const fullPath = path.resolve(errorStore.SCREENSHOTS_DIR, baseName);
@@ -1014,9 +1116,14 @@ app.get('/api/errors/screenshots/:filename', (req, res) => {
   return res.sendFile(fullPath);
 });
 
-app.patch('/api/errors/:id/resolve', async (req, res) => {
+app.patch('/api/errors/:id/resolve', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid error ID format.' });
+  }
+
+  const existing = errorStore.getError(req.params.id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Error log entry not found.' });
   }
 
   const explicitResolved = typeof req.body?.resolved === 'boolean' ? req.body.resolved : undefined;
@@ -1025,11 +1132,12 @@ app.patch('/api/errors/:id/resolve', async (req, res) => {
     return res.status(404).json({ error: 'Error log entry not found.' });
   }
 
-  broadcastEvent('error:updated', errorStore.listErrors());
-  return res.json({ success: true, error: updated, summary: errorStore.listErrors().summary });
+  const scopedList = errorStore.listErrors();
+  broadcastErrorsEvent('error:updated', { error: updated });
+  return res.json({ success: true, error: updated, summary: scopedList.summary });
 });
 
-app.post('/api/errors/:id/whatsapp', async (req, res) => {
+app.post('/api/errors/:id/whatsapp', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ success: false, error: 'Invalid error ID format.' });
   }
@@ -1049,29 +1157,36 @@ app.post('/api/errors/:id/whatsapp', async (req, res) => {
   inFlightErrorWhatsappAlerts.add(errEntry.id);
   try {
     const result = await deliverErrorAlertOnWhatsapp(errEntry);
+    const scopedSummary = errorStore.listErrors().summary;
     return res.json({
       success: true,
       error: result.errorRecord,
       delivery: result.delivery,
-      summary: errorStore.listErrors().summary
+      summary: scopedSummary
     });
   } catch (err) {
     const statusCode = Number(err.statusCode) || 502;
+    const scopedSummary = errorStore.listErrors().summary;
     return res.status(statusCode).json({
       success: false,
       error: err.message || 'Failed to send WhatsApp error alert.',
       code: err.metaCode || null,
       errorRecord: err.updatedError || errorStore.getError(errEntry.id),
-      summary: errorStore.listErrors().summary
+      summary: scopedSummary
     });
   } finally {
     inFlightErrorWhatsappAlerts.delete(errEntry.id);
   }
 });
 
-app.delete('/api/errors/:id', async (req, res) => {
+app.delete('/api/errors/:id', requireAccess, async (req, res) => {
   if (!isValidJobId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid error ID format.' });
+  }
+
+  const existing = errorStore.getError(req.params.id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Error log entry not found.' });
   }
 
   const deleted = await errorStore.deleteError(req.params.id);
@@ -1079,25 +1194,28 @@ app.delete('/api/errors/:id', async (req, res) => {
     return res.status(404).json({ error: 'Error log entry not found.' });
   }
 
-  broadcastEvent('error:deleted', errorStore.listErrors());
-  return res.json({ success: true, deleted, summary: errorStore.listErrors().summary });
+  const scopedSummary = errorStore.listErrors().summary;
+  broadcastErrorsEvent('error:deleted', { id: existing.id });
+  return res.json({ success: true, deleted, summary: scopedSummary });
 });
 
-app.delete('/api/errors', async (req, res) => {
+app.delete('/api/errors', requireAccess, async (req, res) => {
   if (req.query?.resolved !== 'true') {
     return res.status(400).json({ error: 'Specify ?resolved=true to clear resolved error logs.' });
   }
 
   const removedCount = await errorStore.deleteResolvedErrors();
-  broadcastEvent('error:deleted', errorStore.listErrors());
-  return res.json({ success: true, removedCount, summary: errorStore.listErrors().summary });
+  const scopedList = errorStore.listErrors();
+  broadcastErrorsEvent('error:deleted');
+  return res.json({ success: true, removedCount, summary: scopedList.summary });
 });
 
 // --- Server Initialization ---
 async function startServer() {
+  await db.initDb();
   ensureVaultRoot();
-  const pendingQueuedIds = historyStore.initStore();
-  errorStore.initErrorStore();
+  const pendingQueuedIds = await historyStore.initStore();
+  await errorStore.initErrorStore();
   settingsStore.initSettingsStore();
   const orphansCleaned = await historyStore.cleanupOrphanStagingDirs();
   if (orphansCleaned > 0) {
